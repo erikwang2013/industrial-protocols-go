@@ -32,19 +32,21 @@ func NewSerial(rwc ReadWriteCloser, addr string) (*SerialTransport, error) {
 
 func (t *SerialTransport) Read(p []byte) (int, error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.closed {
+		t.mu.Unlock()
 		return 0, errors.New("transport: serial port closed")
 	}
+	t.mu.Unlock()
 	return t.rw.Read(p)
 }
 
 func (t *SerialTransport) Write(p []byte) (int, error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.closed {
+		t.mu.Unlock()
 		return 0, errors.New("transport: serial port closed")
 	}
+	t.mu.Unlock()
 	return t.rw.Write(p)
 }
 

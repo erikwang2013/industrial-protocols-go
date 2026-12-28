@@ -26,19 +26,21 @@ func DialTCP(address string) (*TCPTransport, error) {
 
 func (t *TCPTransport) Read(p []byte) (int, error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.closed {
+		t.mu.Unlock()
 		return 0, net.ErrClosed
 	}
+	t.mu.Unlock()
 	return t.conn.Read(p)
 }
 
 func (t *TCPTransport) Write(p []byte) (int, error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.closed {
+		t.mu.Unlock()
 		return 0, net.ErrClosed
 	}
+	t.mu.Unlock()
 	return t.conn.Write(p)
 }
 

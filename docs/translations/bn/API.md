@@ -10,7 +10,7 @@
 // kernel/protocol.go — 每个协议模块必须实现
 type Protocol interface {
     Name()        string              // "modbus"
-    Variants()    []string            // ["tcp", "rtu", "ascii"]
+    Variants()    []string            // ["tcp", "rtu"]
     DefaultPort() int                 // 502
     NewCodec(variant string) (Codec, error)
 }
@@ -54,85 +54,85 @@ Response ← Codec.Decode ← Transport.Read
 
 ### ইনস্টলেশন
 
-Kernel কোর লাইব্রেরি একটি আবশ্যক নির্ভরতা; প্রোটোকল মডিউলগুলো প্রয়োজন অনুযায়ী ইমপোর্ট করা হয়। সব মডিউলের অভিন্ন ভার্সন `v1.1.2`।
+Kernel কোর লাইব্রেরি একটি আবশ্যক নির্ভরতা; প্রোটোকল মডিউলগুলো প্রয়োজন অনুযায়ী ইমপোর্ট করা হয়। সব মডিউলের অভিন্ন ভার্সন `v1.1.5`।
 
 ```bash
 # 核心库（必须）
-go get github.com/erikwang2013/industrial-protocols-go/kernel@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/kernel@v1.1.5
 ```
 
 **শিল্প ইথারনেট (৫):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/modbus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/bacnet@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/ethernetip@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/opcua@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/profinet@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/modbus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/bacnet@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/ethernetip@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/opcua@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/profinet@v1.1.5
 ```
 
 **ফিল্ডবাস (১১):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/hart@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/cclink@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/dnp3@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/iec61850@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/profibus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/canopen@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/devicenet@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/foundationfieldbus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/asinterface@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/iolink@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/cclinkie@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/hart@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/cclink@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/dnp3@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/iec61850@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/profibus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/canopen@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/devicenet@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/foundationfieldbus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/asinterface@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/iolink@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/cclinkie@v1.1.5
 ```
 
 **IoT / মেসেজিং (২):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/iot/mqtt@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/iot/hartip@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/iot/mqtt@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/iot/hartip@v1.1.5
 ```
 
 **অটোমোটিভ বাস (৫):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/lin@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/kline@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/flexray@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/saej1850@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/most@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/lin@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/kline@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/flexray@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/saej1850@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/most@v1.1.5
 ```
 
 **বিল্ডিং / লাইটিং (২):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/building/dali@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/building/lonworks@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/building/dali@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/building/lonworks@v1.1.5
 ```
 
 **হার্ডওয়্যার ব্রিজিং (১২):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/ethercat@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/powerlink@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/sercos@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/sercos1@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/controlnet@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/interbus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/worldfip@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/lightbus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/modbusplus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/isa100@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/wirelesshart@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/ethercat@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/powerlink@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/sercos@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/sercos1@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/controlnet@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/interbus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/worldfip@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/lightbus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/modbusplus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/isa100@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/wirelesshart@v1.1.5
 ```
 
 **সিস্টেম বাস (৩):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/system/pci@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/system/vme@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/system/cpci@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/system/pci@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/system/vme@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/system/cpci@v1.1.5
 ```
 
 > **pkg.go.dev ঠিকানা:** `https://pkg.go.dev/github.com/erikwang2013/industrial-protocols-go/` + সাবমডিউল পাথ (যেমন `/kernel`, `/protocols/ethernet/modbus`)

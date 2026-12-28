@@ -45,8 +45,12 @@ func Load(path string) (*ConfigRepository, error) {
 	}
 	repo := &ConfigRepository{devices: make(map[string]*connection.DeviceConfig)}
 	for key, dy := range cf.Devices {
+		name := dy.Name
+		if name == "" {
+			name = key
+		}
 		dc := &connection.DeviceConfig{
-			Name: dy.Name, Network: dy.Network, Addr: dy.Addr,
+			Name: name, Network: dy.Network, Addr: dy.Addr,
 		}
 		if dy.Timeout != "" {
 			d, err := time.ParseDuration(dy.Timeout)
@@ -59,10 +63,10 @@ func Load(path string) (*ConfigRepository, error) {
 			idleTimeout := 60 * time.Second
 			if dy.Pool.IdleTimeout != "" {
 				var err2 error
-			idleTimeout, err2 = time.ParseDuration(dy.Pool.IdleTimeout)
-			if err2 != nil {
-				return nil, fmt.Errorf("config: invalid idle_timeout for device %q: %w", key, err2)
-			}
+				idleTimeout, err2 = time.ParseDuration(dy.Pool.IdleTimeout)
+				if err2 != nil {
+					return nil, fmt.Errorf("config: invalid idle_timeout for device %q: %w", key, err2)
+				}
 			}
 			dc.Pool = &connection.PoolConfig{
 				MaxSize: dy.Pool.MaxSize, IdleTimeout: idleTimeout,

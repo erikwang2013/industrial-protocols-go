@@ -4,6 +4,7 @@ package bridge
 
 import (
 	"net"
+	"sync/atomic"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel/transport"
 )
@@ -52,12 +53,16 @@ func (b *GatewayBridge) Transport() transport.Transport {
 
 // gatewayTransport adapts a net.Conn to the transport.Transport interface.
 type gatewayTransport struct {
-	conn net.Conn
-	addr string
+	conn   net.Conn
+	addr   string
+	closed atomic.Bool
 }
 
 func (t *gatewayTransport) Read(p []byte) (int, error)  { return t.conn.Read(p) }
 func (t *gatewayTransport) Write(p []byte) (int, error) { return t.conn.Write(p) }
-func (t *gatewayTransport) Close() error                { return t.conn.Close() }
-func (t *gatewayTransport) Addr() string                { return t.addr }
-func (t *gatewayTransport) Alive() bool { return t.conn != nil }
+func (t *gatewayTransport) Close() error {
+	t.closed.Store(true)
+	return t.conn.Close()
+}
+func (t *gatewayTransport) Addr() string { return t.addr }
+func (t *gatewayTransport) Alive() bool  { return t.conn != nil && !t.closed.Load() }

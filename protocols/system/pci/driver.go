@@ -5,9 +5,12 @@ package pci
 import (
 	"fmt"
 	"os"
+	"regexp"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel/transport"
 )
+
+var bdfPattern = regexp.MustCompile(`^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]$`)
 
 // PCIDriver opens a PCI device config space via sysfs and wraps it
 // as a transport.Transport for use with the PCI protocol codec.
@@ -22,6 +25,9 @@ type PCIDriver struct {
 // NewPCIDriver opens the sysfs config space for the given PCI BDF address.
 // Requires root privileges or appropriate capabilities (CAP_SYS_ADMIN).
 func NewPCIDriver(busAddr string) (*PCIDriver, error) {
+	if !bdfPattern.MatchString(busAddr) {
+		return nil, fmt.Errorf("pci: invalid BDF address %q", busAddr)
+	}
 	path := fmt.Sprintf("/sys/bus/pci/devices/%s/config", busAddr)
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {

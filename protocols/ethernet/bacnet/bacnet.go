@@ -17,17 +17,17 @@ const (
 	APDUTypeConfirmedReq   = 0x00
 	APDUTypeUnconfirmedReq = 0x10 // actually type 8 (0x10 << 0 = 0x10)
 
-	ServiceWhoIs        = 3
+	ServiceWhoIs        = 8
 	ServiceIAm          = 0
 	ServiceReadProperty = 12
 )
 
 type BacnetProtocol struct{}
 
-func New() *BacnetProtocol                        { return &BacnetProtocol{} }
-func (p *BacnetProtocol) Name() string            { return "bacnet" }
-func (p *BacnetProtocol) Variants() []string      { return []string{"ip"} }
-func (p *BacnetProtocol) DefaultPort() int        { return 47808 }
+func New() *BacnetProtocol                   { return &BacnetProtocol{} }
+func (p *BacnetProtocol) Name() string       { return "bacnet" }
+func (p *BacnetProtocol) Variants() []string { return []string{"ip"} }
+func (p *BacnetProtocol) DefaultPort() int   { return 47808 }
 
 func (p *BacnetProtocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "ip" {
@@ -85,14 +85,14 @@ func (c *bacnetCodec) Decode(data []byte) (*kernel.Response, error) {
 func (c *bacnetCodec) encodeWhoIs() ([]byte, error) {
 	// BVLC: type(1) + function(1) + length(2)
 	// NPDU: version(1) + control(1)
-	// APDU: type+flags(1) = 0x10 (unconfirmed), service(1) = 3 (Who-Is)
+	// APDU: type+flags(1) = 0x10 (unconfirmed), service(1) = 8 (Who-Is)
 	buf := make([]byte, 8)
 	buf[0] = BVLCTypeOrigBroadcast
 	buf[1] = BVLCFunctionLength
 	binary.BigEndian.PutUint16(buf[2:4], 4) // length of NPDU+APDU
-	buf[4] = 0x01                            // NPDU version
-	buf[5] = 0x00                            // NPDU control
-	buf[6] = 0x10                            // APDU: unconfirmed request
+	buf[4] = 0x01                           // NPDU version
+	buf[5] = 0x00                           // NPDU control
+	buf[6] = 0x10                           // APDU: unconfirmed request
 	buf[7] = ServiceWhoIs
 	return buf, nil
 }
@@ -122,7 +122,7 @@ func (c *bacnetCodec) encodeReadProperty(req *kernel.Request) ([]byte, error) {
 	buf[5] = 0x00
 	buf[6] = APDUTypeConfirmedReq // confirmed request
 	buf[7] = 0x00                 // max segments + max ADPU
-	buf[8] = 1                     // invoke ID
+	buf[8] = 1                    // invoke ID
 	buf[9] = ServiceReadProperty
 	// Object ID: 10 bits type + 22 bits instance
 	objID := (uint32(objType)&0x3FF)<<22 | (objInstance & 0x3FFFFF)

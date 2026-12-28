@@ -77,7 +77,7 @@ func (c *flexrayCodec) Encode(req *kernel.Request) ([]byte, error) {
 		binary.LittleEndian.PutUint16(frPayload[3+len(payload):], crc)
 
 		// CAN ID: 29-bit with slot and cycle
-		canID := uint32(0x01000000) | (uint32(c.slotID) << 10) | uint32(cycle)
+		canID := uint32(0x01000000) | (uint32(c.slotID) << 10) | uint32(cycle&0x3F)
 
 		return marshalCAN(bridge.CANFrame{
 			ID:   canID,
@@ -101,14 +101,14 @@ func (c *flexrayCodec) Encode(req *kernel.Request) ([]byte, error) {
 
 // Decode deserializes a CAN frame into a kernel.Response.
 func (c *flexrayCodec) Decode(data []byte) (*kernel.Response, error) {
-	if len(data) < 4 {
+	if len(data) < 8 {
 		return nil, fmt.Errorf("flexray: frame too short")
 	}
 	f := unmarshalCAN(data)
 	meta := map[string]any{
 		"can_id":  f.ID,
 		"ext":     f.Ext,
-		"slot_id": uint16((f.ID >> 10) & 0x3F),
+		"slot_id": uint16((f.ID >> 10) & 0x3FF),
 		"cycle":   uint16(f.ID & 0x3F),
 	}
 	return &kernel.Response{Data: f.Data, Metadata: meta}, nil

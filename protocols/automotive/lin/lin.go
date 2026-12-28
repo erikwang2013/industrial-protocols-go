@@ -10,10 +10,10 @@ import (
 
 type LinProtocol struct{}
 
-func New() *LinProtocol           { return &LinProtocol{} }
-func (p *LinProtocol) Name() string               { return "lin" }
-func (p *LinProtocol) Variants() []string         { return []string{"uart"} }
-func (p *LinProtocol) DefaultPort() int           { return 0 }
+func New() *LinProtocol                   { return &LinProtocol{} }
+func (p *LinProtocol) Name() string       { return "lin" }
+func (p *LinProtocol) Variants() []string { return []string{"uart"} }
+func (p *LinProtocol) DefaultPort() int   { return 0 }
 
 func (p *LinProtocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "uart" {
@@ -56,7 +56,7 @@ func (c *linCodec) Encode(req *kernel.Request) ([]byte, error) {
 }
 
 func (c *linCodec) Decode(data []byte) (*kernel.Response, error) {
-	if len(data) < 4 {
+	if len(data) < 3 {
 		return nil, fmt.Errorf("lin: frame too short (%d bytes)", len(data))
 	}
 
@@ -75,9 +75,9 @@ func (c *linCodec) Decode(data []byte) (*kernel.Response, error) {
 	expectedCS := calcEnhancedChecksum(pid, payload)
 	if expectedCS != receivedCS {
 		// Try classic checksum
-		expectedCS = calcClassicChecksum(payload)
-		if expectedCS != receivedCS {
-			return nil, fmt.Errorf("lin: checksum mismatch (got %02X, expected %02X or %02X)", receivedCS, expectedCS, calcClassicChecksum(payload))
+		classicCS := calcClassicChecksum(payload)
+		if classicCS != receivedCS {
+			return nil, fmt.Errorf("lin: checksum mismatch (got %02X, expected %02X or %02X)", receivedCS, expectedCS, classicCS)
 		}
 	}
 
@@ -98,14 +98,12 @@ func calcPID(id byte) byte {
 }
 
 func calcClassicChecksum(data []byte) byte {
-	var sum byte
+	var sum uint16
 	for _, b := range data {
-		sum += b
+		sum += uint16(b)
 	}
-	if sum == 0xFF {
-		sum = 0xFF
-	}
-	return ^sum
+	sum = (sum & 0xFF) + (sum >> 8)
+	return ^byte(sum)
 }
 
 func calcEnhancedChecksum(pid byte, data []byte) byte {

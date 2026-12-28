@@ -201,44 +201,6 @@ If this project has helped you, feel free to tip us to support continued mainten
 |--------|------|
 | ![Alipay](docs/alipay.png) | ![WeChat Pay](docs/weixinpay.png) |
 
-### Global Transfer (International Bank Transfer)
-
-Bank transfer for users outside mainland China:
-
-**Recipient Information:**
-
-| Item | Value |
-|------|------|
-| Recipient Name | WANG KEXUN |
-| Recipient Account Number | 881015918251 |
-
-**Receiving Bank:**
-
-| Item | Value |
-|------|------|
-| Bank Name | ZA Bank Limited |
-| SWIFT Code | AABLHKHHXXX |
-| Bank Code | 387 |
-| Bank Address | Core F, Cyberport 3, 100 Cyberport Road, Hong Kong |
-
-**Cross-Border Correspondent Bank (if required):**
-
-> Please note: this is the cross-border correspondent (intermediary) bank information, not the receiving bank. Please ask your remitting bank whether correspondent bank details are required.
-
-- **For HKD, CNY and USD remittances** — correspondent bank is Citibank:
-  - Bank Name: Citibank N.A. Hong Kong
-  - SWIFT Code: CITIHKHXXXX
-  - Bank Code: 006
-  - Branch Name: Hong Kong Branch
-  - Branch Code: 391
-  - Bank Address: Citibank Tower, Citibank Plaza, 3 Garden Road, Central, Hong Kong
-- **For other currencies** — correspondent bank is BNY Mellon:
-  - Bank Name: THE BANK OF NEW YORK MELLON
-  - SWIFT Code: IRVTUS3NXXX
-  - Bank Address: THE BANK OF NEW YORK MELLON, 240 GREENWICH STREET, NEW YORK, United States
-
----
-
 ## License
 
 MIT — Copyright (c) 2026 erik <erik@erik.xyz> — https://erik.xyz

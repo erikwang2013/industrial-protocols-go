@@ -102,6 +102,20 @@ func TestCmdBridge_RoundTrip(t *testing.T) {
 	}
 }
 
+func TestCmdBridge_StopReapsProcess(t *testing.T) {
+	b := NewCmdBridge(os.Args[0], "-test.run=TestBridgeHelperProcess", "--")
+	b.cmd.Env = append(os.Environ(), "BRIDGE_HELPER=1")
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if b.cmd.ProcessState == nil {
+		t.Error("Stop should reap the child process")
+	}
+}
+
 // TestBridgeHelperProcess is the child-process echo helper. It only runs when
 // BRIDGE_HELPER=1 is set by TestCmdBridge_RoundTrip.
 func TestBridgeHelperProcess(t *testing.T) {

@@ -183,6 +183,17 @@ func TestTLSConfig_MissingCA(t *testing.T) {
 	}
 }
 
+func TestTLSConfig_InvalidCA(t *testing.T) {
+	certFile, keyFile := writePEMFiles(t)
+	caFile := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(caFile, []byte("not a certificate"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := TLSConfig(certFile, keyFile, caFile); err == nil {
+		t.Error("expected error for CA file with no valid certificates")
+	}
+}
+
 func TestTLSConfig_InvalidPEM(t *testing.T) {
 	dir := t.TempDir()
 	certFile := filepath.Join(dir, "cert.pem")

@@ -84,4 +84,7 @@ func TestGatewayBridge_TransportMetadata(t *testing.T) {
 	if err := tr.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if tr.Alive() {
+		t.Error("transport should not be alive after Close")
+	}
 }

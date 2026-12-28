@@ -2,6 +2,6 @@ module github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/bacnet
 
 go 1.24.1
 
-require github.com/erikwang2013/industrial-protocols-go/kernel v1.1.4
+require github.com/erikwang2013/industrial-protocols-go/kernel v1.1.5
 
 replace github.com/erikwang2013/industrial-protocols-go/kernel => ../../../kernel

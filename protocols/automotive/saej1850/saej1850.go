@@ -40,8 +40,8 @@ func (p *SaeJ1850Protocol) NewCodec(v string) (kernel.Codec, error) {
 // CAN ID format (29-bit):
 //
 //	Bits 28-26: Priority (0-7, default 6)
-//	Bit  25:    Extended ID = 1
-//	Bits 24-16: PF (Parameter Format / Header)
+//	Bit  25:    Reserved (0)
+//	Bits 23-16: PF (Parameter Format / Header)
 //	Bits 15-8:  PS (Parameter Specific / target or source)
 //	Bits 7-0:   SA (Source Address)
 //
@@ -112,7 +112,7 @@ func (c *j1850Codec) Encode(req *kernel.Request) ([]byte, error) {
 
 // Decode deserializes a CAN frame into a kernel.Response.
 func (c *j1850Codec) Decode(data []byte) (*kernel.Response, error) {
-	if len(data) < 4 {
+	if len(data) < 8 {
 		return nil, fmt.Errorf("saej1850: frame too short")
 	}
 	f := c.unmarshalFrame(data)
@@ -151,7 +151,7 @@ func (c *j1850Codec) buildPhysicalReqID() uint32 {
 	if pri == 0 {
 		pri = 6
 	}
-	return (pri << 26) | (1 << 25) | (0xDA << 16) | (uint32(c.targetAddr) << 8) | uint32(c.sourceAddr)
+	return (pri << 26) | (0xDA << 16) | (uint32(c.targetAddr) << 8) | uint32(c.sourceAddr)
 }
 
 // buildPhysicalRespID builds a 29-bit CAN ID for physical response (0x18DAF1xx).
@@ -160,7 +160,7 @@ func (c *j1850Codec) buildPhysicalRespID() uint32 {
 	if pri == 0 {
 		pri = 6
 	}
-	return (pri << 26) | (1 << 25) | (0xDA << 16) | (uint32(c.sourceAddr) << 8) | uint32(c.targetAddr)
+	return (pri << 26) | (0xDA << 16) | (uint32(c.sourceAddr) << 8) | uint32(c.targetAddr)
 }
 
 // buildFunctionalID builds a 29-bit CAN ID for functional broadcast (0x18DB33F1).
@@ -169,7 +169,7 @@ func (c *j1850Codec) buildFunctionalID() uint32 {
 	if pri == 0 {
 		pri = 6
 	}
-	return (pri << 26) | (1 << 25) | (0xDB << 16) | (0x33 << 8) | uint32(c.sourceAddr)
+	return (pri << 26) | (0xDB << 16) | (0x33 << 8) | uint32(c.sourceAddr)
 }
 
 // buildDiagPayload builds the ISO 15765-2 diagnostic payload.

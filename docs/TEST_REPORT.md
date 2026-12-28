@@ -66,7 +66,7 @@
 | protocols/ethernet/modbus/modbus.go:230 | `decodePDU` 字节计数（`pdu[1]`）超过实际数据时切片越界 panic（恶意/损坏帧） | 增加 `2+n > len(pdu)` 边界检查，返回解析错误 |
 | protocols/ethernet/opcua/opcua.go:63,74 | `encodeHello` 将消息长度回填到偏移 8（协议版本槽），规范要求偏移 4 | 提前记录 `sizePos`（偏移 4），回填到正确位置 |
 | protocols/ethernet/opcua/opcua.go:82,89 | `encodeOpenSecureChannel` 的长度字段从未回填，恒为 0 | 末尾按实际帧长回填 |
-| protocols/ethernet/ethernetip/ethernetip.go:111,117 | `encodeReadTag` 帧分配 16+len(cipReq) 但 CIP 请求写在 [28:]，多出的 12 字节导致 `copy` 静默丢弃整个 CIP 请求；长度字段同步少 12 | 分配改为 28+len(cipReq)，length 字段改为 4+len(cipReq) |
+| protocols/ethernet/ethernetip/ethernetip.go:77,94 | `encodeReadTag` 的 CPF 字段从偏移 12 开始写，覆盖了 24 字节封装头的 sender context/options，且原分配少 8 字节；`encodeSession` 把 options 写到 [18:22] 与 sender context 重叠 | CPF 移到封装头之后（interface handle@24、timeout@28、item count@30、item id@32、item length@34、CIP@36），封装长度改为 12+len(cipReq)；`encodeSession` 不再写封装头（协议版本 1 位于载荷 [24:28]） |
 | protocols/ethernet/profinet/profinet.go:72 | `Decode` 对超界 `blockLen` 切片越界 panic | 增加 `len(data) < 10+blockLen` 检查 |
 | protocols/fieldbus/canopen/canopen.go:102 | `Decode` 最小长度检查为 4，但 `unmarshalCAN` 需要 `data[4:8]`，4~7 字节帧 panic | 最小长度改为 8（线格式固定 8 字节） |
 | protocols/fieldbus/dnp3/dnp3.go:121 | `decodeTPDU` 对 `length<5`（`apduEnd < apduStart`）或超长 `length`（`apduEnd > len(data)`）切片越界 panic | 统一校验 `length < 5 || apduEnd > len(data)` 后返回错误 |
@@ -93,7 +93,7 @@
 ## 4. 遗留风险
 
 1. **低覆盖率模块**：profibus（35.7%）、lonworks / asinterface / foundationfieldbus / iolink（37.9%）——测试仅覆盖少量路径，建议后续补充 Decode/Encode 分支与异常路径。
-2. **modbus RTU CRC 未校验**：`decodeRTU` 不校验 CRC（测试 `TestExtraRTUDecodesCorruptCRC` 明确文档化此 GAP 并按现状通过）。与真实设备互通时建议补上。
+2. **modbus RTU CRC 已校验**：`decodeRTU` 现校验 CRC 并拒绝损坏帧（测试 `TestExtraRTUCRCVerification`）。
 3. **canopen 线格式限制**：`marshalCAN` 只承载前 4 字节数据（`TestExtraSDOWritePayloadLostOnWire` 文档化），SDO 写多字节负载会丢失。
 4. **硬件依赖跳过**：cpci / pci / vme 在无硬件环境下 `t.Skip`（合理）。
 5. **仓库残留临时文件**：根目录未跟踪的 `main.go`（探测程序，引用不存在的 `probe/` 模块）、`scripts/`、`docs/*.png`，不属于本次交付，建议清理。

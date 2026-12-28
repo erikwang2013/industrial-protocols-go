@@ -33,9 +33,9 @@ func (m *mockTransport) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (m *mockTransport) Close() error        { return nil }
-func (m *mockTransport) Addr() string        { return "mock" }
-func (m *mockTransport) Alive() bool         { return true }
+func (m *mockTransport) Close() error { return nil }
+func (m *mockTransport) Addr() string { return "mock" }
+func (m *mockTransport) Alive() bool  { return true }
 
 // mockProto is a kernel.Protocol whose NewCodec can be forced to fail,
 // and which can return a custom codec for error injection.
@@ -116,6 +116,38 @@ func TestTransform_Success(t *testing.T) {
 	}
 }
 
+// variantProto rejects any variant that is not a real variant name, catching
+// code that mistakenly passes Protocol.Name() to NewCodec.
+type variantProto struct {
+	mockProto
+	gotVariant string
+}
+
+func (p *variantProto) NewCodec(variant string) (kernel.Codec, error) {
+	p.gotVariant = variant
+	if variant != "tcp" {
+		return nil, errors.New("unsupported variant")
+	}
+	return &mockCodec{}, nil
+}
+
+func TestTransform_PassesVariantNotProtocolName(t *testing.T) {
+	engine := New()
+	src := &variantProto{mockProto: mockProto{name: "modbus"}}
+	dst := &variantProto{mockProto: mockProto{name: "mqtt"}}
+	engine.Add(Rule{Src: src, Dst: dst, Map: mapToPublish})
+
+	_, err := engine.Transform(context.Background(),
+		&mockTransport{readData: []byte("x")}, &mockTransport{readData: []byte("y")},
+		&kernel.Request{Function: "read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.gotVariant != "tcp" || dst.gotVariant != "tcp" {
+		t.Errorf("NewCodec variants = %q/%q, want tcp/tcp", src.gotVariant, dst.gotVariant)
+	}
+}
+
 func TestTransform_ErrorPaths(t *testing.T) {
 	encodeErr := errors.New("encode boom")
 	decodeErr := errors.New("decode boom")
@@ -158,20 +190,20 @@ func TestTransform_ErrorPaths(t *testing.T) {
 		},
 		{
 			name: "dst encode", src: &mockProto{name: "a"},
-			dst: &mockProto{name: "b", codec: &failableCodec{encodeErr: encodeErr}},
+			dst:   &mockProto{name: "b", codec: &failableCodec{encodeErr: encodeErr}},
 			srcTr: &mockTransport{readData: []byte("x")}, dstTr: &mockTransport{},
 			wantError: "dst encode",
 		},
 		{
 			name: "dst write", src: &mockProto{name: "a"},
 			dst: &mockProto{name: "b"}, srcTr: &mockTransport{readData: []byte("x")},
-			dstTr: &mockTransport{writeErr: writeErr},
+			dstTr:     &mockTransport{writeErr: writeErr},
 			wantError: "dst write",
 		},
 		{
 			name: "dst read", src: &mockProto{name: "a"},
 			dst: &mockProto{name: "b"}, srcTr: &mockTransport{readData: []byte("x")},
-			dstTr: &mockTransport{readErr: readErr},
+			dstTr:     &mockTransport{readErr: readErr},
 			wantError: "dst read",
 		},
 	}

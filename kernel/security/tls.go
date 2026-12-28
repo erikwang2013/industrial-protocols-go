@@ -5,6 +5,7 @@ package security
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"net"
 	"os"
 	"time"
@@ -29,7 +30,9 @@ func TLSConfig(certFile, keyFile, caFile string) (*tls.Config, error) {
 			return nil, err
 		}
 		pool := x509.NewCertPool()
-		pool.AppendCertsFromPEM(caCert)
+		if !pool.AppendCertsFromPEM(caCert) {
+			return nil, fmt.Errorf("security: no valid certificates in CA file %s", caFile)
+		}
 		cfg.RootCAs = pool
 	}
 	return cfg, nil
@@ -69,9 +72,9 @@ func NewSecureTransport(inner transport.Transport, cfg *tls.Config) (transport.T
 }
 
 func (s *secureTransport) Read(p []byte) (int, error)  { return s.conn.Read(p) }
-func (s *secureTransport) Write(p []byte) (int, error)  { return s.conn.Write(p) }
-func (s *secureTransport) Close() error                 { return s.conn.Close() }
-func (s *secureTransport) Addr() string                 { return s.inner.Addr() }
-func (s *secureTransport) Alive() bool                  { return s.inner.Alive() }
+func (s *secureTransport) Write(p []byte) (int, error) { return s.conn.Write(p) }
+func (s *secureTransport) Close() error                { return s.conn.Close() }
+func (s *secureTransport) Addr() string                { return s.inner.Addr() }
+func (s *secureTransport) Alive() bool                 { return s.inner.Alive() }
 
 var _ transport.Transport = (*secureTransport)(nil)

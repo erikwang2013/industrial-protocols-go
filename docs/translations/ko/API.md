@@ -10,7 +10,7 @@
 // kernel/protocol.go — 모든 프로토콜 모듈이 구현해야 함
 type Protocol interface {
     Name()        string              // "modbus"
-    Variants()    []string            // ["tcp", "rtu", "ascii"]
+    Variants()    []string            // ["tcp", "rtu"]
     DefaultPort() int                 // 502
     NewCodec(variant string) (Codec, error)
 }
@@ -54,85 +54,85 @@ Response ← Codec.Decode ← Transport.Read
 
 ### 설치
 
-Kernel 핵심 라이브러리는 필수 의존성이며, 프로토콜 모듈은 필요에 따라 import 합니다. 모든 모듈은 통일된 버전 `v1.1.2`를 사용합니다.
+Kernel 핵심 라이브러리는 필수 의존성이며, 프로토콜 모듈은 필요에 따라 import 합니다. 모든 모듈은 통일된 버전 `v1.1.5`를 사용합니다.
 
 ```bash
 # 핵심 라이브러리(필수)
-go get github.com/erikwang2013/industrial-protocols-go/kernel@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/kernel@v1.1.5
 ```
 
 **산업용 이더넷(5):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/modbus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/bacnet@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/ethernetip@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/opcua@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/profinet@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/modbus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/bacnet@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/ethernetip@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/opcua@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/ethernet/profinet@v1.1.5
 ```
 
 **필드버스(11):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/hart@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/cclink@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/dnp3@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/iec61850@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/profibus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/canopen@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/devicenet@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/foundationfieldbus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/asinterface@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/iolink@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/cclinkie@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/hart@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/cclink@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/dnp3@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/iec61850@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/profibus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/canopen@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/devicenet@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/foundationfieldbus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/asinterface@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/iolink@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/cclinkie@v1.1.5
 ```
 
 **IoT / 메시지(2):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/iot/mqtt@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/iot/hartip@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/iot/mqtt@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/iot/hartip@v1.1.5
 ```
 
 **자동차 버스(5):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/lin@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/kline@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/flexray@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/saej1850@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/most@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/lin@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/kline@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/flexray@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/saej1850@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/automotive/most@v1.1.5
 ```
 
 **빌딩 / 조명(2):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/building/dali@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/building/lonworks@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/building/dali@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/building/lonworks@v1.1.5
 ```
 
 **하드웨어 브리지(12):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/ethercat@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/powerlink@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/sercos@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/sercos1@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/controlnet@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/interbus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/worldfip@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/lightbus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/modbusplus@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/isa100@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/wirelesshart@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/ethercat@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/powerlink@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/sercos@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/sercos1@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/controlnet@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/interbus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/worldfip@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/lightbus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/modbusplus@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/isa100@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/bridge/wirelesshart@v1.1.5
 ```
 
 **시스템 버스(3):**
 
 ```bash
-go get github.com/erikwang2013/industrial-protocols-go/protocols/system/pci@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/system/vme@v1.1.2
-go get github.com/erikwang2013/industrial-protocols-go/protocols/system/cpci@v1.1.2
+go get github.com/erikwang2013/industrial-protocols-go/protocols/system/pci@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/system/vme@v1.1.5
+go get github.com/erikwang2013/industrial-protocols-go/protocols/system/cpci@v1.1.5
 ```
 
 > **pkg.go.dev 주소:** `https://pkg.go.dev/github.com/erikwang2013/industrial-protocols-go/` + 서브모듈 경로(예: `/kernel`, `/protocols/ethernet/modbus`)

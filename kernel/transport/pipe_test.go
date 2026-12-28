@@ -5,6 +5,7 @@ package transport
 import (
 	"io"
 	"testing"
+	"time"
 )
 
 func TestPipeTransport_RoundTrip(t *testing.T) {
@@ -42,5 +43,34 @@ func TestPipeTransport_RoundTrip(t *testing.T) {
 	}
 	if err := pt.Close(); err != nil {
 		t.Errorf("double close should return nil, got %v", err)
+	}
+}
+
+func TestPipeTransport_CloseUnblocksReadAndRejectsWrite(t *testing.T) {
+	pr1, pw1 := io.Pipe()
+	pr2, pw2 := io.Pipe()
+	defer pw2.Close()
+	defer pr1.Close()
+
+	pt := NewPipeTransport(pr2, pw1, "proc")
+	done := make(chan error, 1)
+	go func() {
+		_, err := pt.Read(make([]byte, 4))
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	if err := pt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("expected error from interrupted Read")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not unblock Read")
+	}
+	if _, err := pt.Write([]byte("x")); err == nil {
+		t.Error("expected error writing to closed pipe transport")
 	}
 }

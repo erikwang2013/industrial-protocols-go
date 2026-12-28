@@ -121,6 +121,20 @@ func TestLoad_PoolDefaults(t *testing.T) {
 	}
 }
 
+func TestLoad_DeviceNameFallsBackToKey(t *testing.T) {
+	repo, err := Load(writeConfig(t, "devices:\n  plc-key:\n    addr: \"1.2.3.4:502\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, ok := repo.Get("plc-key")
+	if !ok {
+		t.Fatal("device not found")
+	}
+	if cfg.Name != "plc-key" {
+		t.Errorf("Name = %q, want plc-key", cfg.Name)
+	}
+}
+
 func TestLoad_AllReturnsCopy(t *testing.T) {
 	repo, err := Load(writeConfig(t, "devices:\n  a:\n    name: a\n    addr: \"1:2\"\n  b:\n    name: b\n    addr: \"1:2\"\n"))
 	if err != nil {

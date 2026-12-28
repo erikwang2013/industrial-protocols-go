@@ -66,7 +66,7 @@
 | protocols/ethernet/modbus/modbus.go:230 | `decodePDU` のバイトカウント（`pdu[1]`）が実データを超える場合にスライス範囲外でpanic（悪意のある/破損フレーム） | `2+n > len(pdu)` の境界チェックを追加し、パースエラーを返す |
 | protocols/ethernet/opcua/opcua.go:63,74 | `encodeHello` がメッセージ長をオフセット8（プロトコルバージョンスロット）に書き戻しており、仕様ではオフセット4 | `sizePos`（オフセット4）を事前に記録し、正しい位置に書き戻す |
 | protocols/ethernet/opcua/opcua.go:82,89 | `encodeOpenSecureChannel` の長さフィールドが一度も書き戻されず、常に0 | 末尾で実際のフレーム長に基づき書き戻す |
-| protocols/ethernet/ethernetip/ethernetip.go:111,117 | `encodeReadTag` が16+len(cipReq) を確保するが、CIPリクエストは [28:] に書き込まれており、余分な12バイトにより `copy` がCIPリクエスト全体を黙って破棄。長さフィールドも12バイト不足 | 確保を 28+len(cipReq) に変更、lengthフィールドを 4+len(cipReq) に変更 |
+| protocols/ethernet/ethernetip/ethernetip.go:77,94 | `encodeReadTag` の CPF フィールドがオフセット 12 から書き込まれ、24 バイトのカプセル化ヘッダの sender context/options を上書きしていた。`encodeSession` も options を [18:22] に書き込み sender context と重なっていた | CPF をヘッダ直後へ移動（interface handle@24、timeout@28、item count@30、item id@32、item length@34、CIP@36）、カプセル化長を 12+len(cipReq) に変更。`encodeSession` はヘッダに書き込まなくなりました（プロトコルバージョン 1 はペイロード [24:28]） |
 | protocols/ethernet/profinet/profinet.go:72 | `Decode` が範囲外の `blockLen` でスライス範囲外panic | `len(data) < 10+blockLen` のチェックを追加 |
 | protocols/fieldbus/canopen/canopen.go:102 | `Decode` の最小長チェックが4だが、`unmarshalCAN` は `data[4:8]` を必要とし、4〜7バイトのフレームでpanic | 最小長を8に変更（線形式は固定8バイト） |
 | protocols/fieldbus/dnp3/dnp3.go:121 | `decodeTPDU` が `length<5`（`apduEnd < apduStart`）または過大な `length`（`apduEnd > len(data)`）でスライス範囲外panic | `length < 5 || apduEnd > len(data)` を一括検証してからエラーを返す |
@@ -93,7 +93,7 @@
 ## 4. 残存リスク
 
 1. **カバレッジ低のモジュール**：profibus（35.7%）、lonworks / asinterface / foundationfieldbus / iolink（37.9%）——テストは一部のパスのみをカバーしており、今後Decode/Encodeの分岐と異常パスを追加することを推奨。
-2. **modbus RTU CRC未検証**：`decodeRTU` はCRCを検証しない（テスト `TestExtraRTUDecodesCorruptCRC` がこのGAPを明示的に文書化し、現状のまま合格）。実機との相互接続時は追加を推奨。
+2. **modbus RTU CRC検証済み**：`decodeRTU` はCRCを検証し、破損フレームを拒否する（テスト `TestExtraRTUCRCVerification`）。
 3. **canopen 線形式の制限**：`marshalCAN` は先頭4バイトのデータのみを搬送（`TestExtraSDOWritePayloadLostOnWire` で文書化）。SDO書き込みのマルチバイトペイロードは失われる。
 4. **ハードウェア依存のスキップ**：cpci / pci / vme はハードウェアのない環境では `t.Skip`（妥当）。
 5. **リポジトリ内の残留一時ファイル**：ルートにある未追跡の `main.go`（プローブプログラム。存在しない `probe/` モジュールを参照）、`scripts/`、`docs/*.png` は今回の成果物に含まれず、削除を推奨。

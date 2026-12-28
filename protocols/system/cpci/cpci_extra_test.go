@@ -17,6 +17,14 @@ func TestNewCodecAcceptsAnyVariant(t *testing.T) {
 	}
 }
 
+func TestNewCPCIDriverRejectsInvalidBDF(t *testing.T) {
+	for _, bdf := range []string{"../../etc/passwd", "0000:02:00.0/../..", "0000:02:00.9", "bad", ""} {
+		if _, err := NewCPCIDriver(bdf); err == nil {
+			t.Errorf("NewCPCIDriver(%q) expected error", bdf)
+		}
+	}
+}
+
 func TestCodecPassthroughBytes(t *testing.T) {
 	c, _ := New().NewCodec("cpci")
 	in := []byte{0x00, 0x01, 0x10, 0xFF}

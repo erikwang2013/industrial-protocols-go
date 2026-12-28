@@ -18,8 +18,8 @@ func TestEncodeRegisterSessionLayout(t *testing.T) {
 	if binary.LittleEndian.Uint16(raw[2:4]) != 4 {
 		t.Errorf("length = %d, want 4", binary.LittleEndian.Uint16(raw[2:4]))
 	}
-	if binary.LittleEndian.Uint32(raw[18:22]) != 1 {
-		t.Errorf("options = %d, want 1", binary.LittleEndian.Uint32(raw[18:22]))
+	if binary.LittleEndian.Uint32(raw[20:24]) != 0 {
+		t.Errorf("header options = %d, want 0", binary.LittleEndian.Uint32(raw[20:24]))
 	}
 	if len(raw) != 28 {
 		t.Fatalf("len = %d, want 28", len(raw))
@@ -63,21 +63,28 @@ func TestEncodeReadTagLayout(t *testing.T) {
 	if binary.LittleEndian.Uint32(raw[4:8]) != 7 {
 		t.Errorf("session = %d, want 7", binary.LittleEndian.Uint32(raw[4:8]))
 	}
-	if binary.LittleEndian.Uint16(raw[22:24]) != 1 {
-		t.Errorf("item count = %d, want 1", binary.LittleEndian.Uint16(raw[22:24]))
+	if binary.LittleEndian.Uint16(raw[30:32]) != 1 {
+		t.Errorf("item count = %d, want 1", binary.LittleEndian.Uint16(raw[30:32]))
 	}
-	if binary.LittleEndian.Uint16(raw[24:26]) != 0x00B2 {
-		t.Errorf("item id = 0x%04X, want 0x00B2", binary.LittleEndian.Uint16(raw[24:26]))
+	if binary.LittleEndian.Uint16(raw[32:34]) != 0x00B2 {
+		t.Errorf("item id = 0x%04X, want 0x00B2", binary.LittleEndian.Uint16(raw[32:34]))
 	}
-	// CIP service at payload offset 28.
-	if raw[28] != CIPServiceReadTag {
-		t.Errorf("CIP service = 0x%02X, want 0x4C", raw[28])
+	cipLen := binary.LittleEndian.Uint16(raw[34:36])
+	if int(cipLen) != len(raw)-36 {
+		t.Errorf("item length = %d, want %d", cipLen, len(raw)-36)
 	}
-	if raw[34] != byte(len("TAG1")) {
-		t.Errorf("tag length = %d, want 4", raw[34])
+	if binary.LittleEndian.Uint16(raw[2:4]) != uint16(len(raw)-24) {
+		t.Errorf("encapsulation length = %d, want %d", binary.LittleEndian.Uint16(raw[2:4]), len(raw)-24)
 	}
-	if string(raw[35:35+4]) != "TAG1" {
-		t.Errorf("tag = %q", raw[35:39])
+	// CIP service at payload offset 36.
+	if raw[36] != CIPServiceReadTag {
+		t.Errorf("CIP service = 0x%02X, want 0x4C", raw[36])
+	}
+	if raw[42] != byte(len("TAG1")) {
+		t.Errorf("tag length = %d, want 4", raw[42])
+	}
+	if string(raw[43:43+4]) != "TAG1" {
+		t.Errorf("tag = %q", raw[43:47])
 	}
 }
 
@@ -85,8 +92,8 @@ func TestEncodeReadTagInvokeIDIncrements(t *testing.T) {
 	c, _ := New().NewCodec("tcp")
 	raw1, _ := c.Encode(&kernel.Request{Function: "read_tag", Address: "A"})
 	raw2, _ := c.Encode(&kernel.Request{Function: "read_tag", Address: "B"})
-	id1 := binary.LittleEndian.Uint16(raw1[30:32])
-	id2 := binary.LittleEndian.Uint16(raw2[30:32])
+	id1 := binary.LittleEndian.Uint16(raw1[38:40])
+	id2 := binary.LittleEndian.Uint16(raw2[38:40])
 	if id2 != id1+1 {
 		t.Errorf("invoke id went %d -> %d, want increment", id1, id2)
 	}

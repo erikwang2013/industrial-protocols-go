@@ -27,6 +27,14 @@ func TestCodecNilData(t *testing.T) {
 	}
 }
 
+func TestNewPCIDriverRejectsInvalidBDF(t *testing.T) {
+	for _, bdf := range []string{"../../etc/passwd", "0000:00:1f.3/config/..", "0000:00:1f.8", "not-a-bdf", ""} {
+		if _, err := NewPCIDriver(bdf); err == nil {
+			t.Errorf("NewPCIDriver(%q) expected error", bdf)
+		}
+	}
+}
+
 func TestCodecPassthroughBytes(t *testing.T) {
 	c, _ := New().NewCodec("pci")
 	in := []byte{0xAA, 0x55}

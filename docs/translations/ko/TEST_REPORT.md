@@ -66,7 +66,7 @@
 | protocols/ethernet/modbus/modbus.go:230 | `decodePDU` 바이트 카운트(`pdu[1]`)가 실제 데이터를 초과할 때 슬라이스 범위 초과 panic(악의적/손상된 프레임) | `2+n > len(pdu)` 경계 검사 추가, 파싱 오류 반환 |
 | protocols/ethernet/opcua/opcua.go:63,74 | `encodeHello`가 메시지 길이를 오프셋 8(프로토콜 버전 슬롯)에 역입력, 규격상 오프셋 4여야 함 | `sizePos`(오프셋 4)를 미리 기록해 올바른 위치에 역입력 |
 | protocols/ethernet/opcua/opcua.go:82,89 | `encodeOpenSecureChannel`의 길이 필드가 역입력되지 않아 항상 0 | 끝에 실제 프레임 길이로 역입력 |
-| protocols/ethernet/ethernetip/ethernetip.go:111,117 | `encodeReadTag`가 16+len(cipReq) 프레임을 할당하지만 CIP 요청을 [28:]에 기록, 초과된 12바이트로 `copy`가 CIP 요청 전체를 조용히 버림; 길이 필드도 12만큼 부족 | 할당을 28+len(cipReq)로, length 필드를 4+len(cipReq)로 수정 |
+| protocols/ethernet/ethernetip/ethernetip.go:77,94 | `encodeReadTag`의 CPF 필드가 오프셋 12부터 기록되어 24바이트 캡슐화 헤더의 sender context/options를 덮어썼고, `encodeSession`도 options를 [18:22]에 기록해 sender context와 겹쳤음 | CPF를 헤더 바로 뒤로 이동(interface handle@24, timeout@28, item count@30, item id@32, item length@34, CIP@36), 캡슐화 길이 12+len(cipReq); `encodeSession`은 더 이상 헤더에 쓰지 않음(프로토콜 버전 1은 페이로드 [24:28]) |
 | protocols/ethernet/profinet/profinet.go:72 | `Decode`가 범위를 벗어난 `blockLen`으로 슬라이스 범위 초과 panic | `len(data) < 10+blockLen` 검사 추가 |
 | protocols/fieldbus/canopen/canopen.go:102 | `Decode` 최소 길이 검사가 4지만 `unmarshalCAN`은 `data[4:8]` 필요, 4~7바이트 프레임에서 panic | 최소 길이를 8로 수정(라인 형식은 고정 8바이트) |
 | protocols/fieldbus/dnp3/dnp3.go:121 | `decodeTPDU`가 `length<5`(`apduEnd < apduStart`) 또는 과도한 `length`(`apduEnd > len(data)`)에서 슬라이스 범위 초과 panic | `length < 5 || apduEnd > len(data)` 통합 검증 후 오류 반환 |
@@ -93,7 +93,7 @@
 ## 4. 잔여 리스크
 
 1. **낮은 커버리지 모듈**: profibus(35.7%), lonworks / asinterface / foundationfieldbus / iolink(37.9%) — 테스트가 일부 경로만 커버, 추후 Decode/Encode 분기와 예외 경로 보완 권장.
-2. **modbus RTU CRC 미검증**: `decodeRTU`가 CRC를 검증하지 않음(테스트 `TestExtraRTUDecodesCorruptCRC`가 이 GAP을 명시적으로 문서화하고 현 상태로 통과). 실제 장비와의 상호 운용 시 보완 권장.
+2. **modbus RTU CRC 검증**: `decodeRTU`가 이제 CRC를 검증하고 손상된 프레임을 거부함(테스트 `TestExtraRTUCRCVerification`).
 3. **canopen 라인 형식 제한**: `marshalCAN`이 앞 4바이트 데이터만 전달(`TestExtraSDOWritePayloadLostOnWire`로 문서화), SDO 다중 바이트 페이로드 쓰기 시 손실됨.
 4. **하드웨어 의존 스킵**: cpci / pci / vme는 하드웨어가 없는 환경에서 `t.Skip`(합리적).
 5. **저장소 잔여 임시 파일**: 루트의 추적되지 않는 `main.go`(탐지 프로그램, 존재하지 않는 `probe/` 모듈 참조), `scripts/`, `docs/*.png`는 이번 인도물에 포함되지 않으므로 정리 권장.

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"testing"
+	"time"
 )
 
 func TestUDPTransport_Echo(t *testing.T) {
@@ -70,5 +71,32 @@ func TestUDPTransport_Echo(t *testing.T) {
 func TestUDPTransport_DialError(t *testing.T) {
 	if _, err := DialUDP("not-an-address"); err == nil {
 		t.Error("expected error for invalid address")
+	}
+}
+
+func TestUDPTransport_CloseUnblocksRead(t *testing.T) {
+	ln, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	tr, err := DialUDP(ln.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := tr.Read(make([]byte, 4))
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	go tr.Close()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("expected error from interrupted Read")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not unblock Read")
 	}
 }

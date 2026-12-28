@@ -90,18 +90,22 @@ func TestExtraTransactionIncrements(t *testing.T) {
 	}
 }
 
-func TestExtraRTUDecodesCorruptCRC(t *testing.T) {
-	// GAP: decodeRTU never verifies the CRC; a frame with a corrupted CRC
-	// is silently accepted. A real RTU device would reject it.
+func TestExtraRTUCRCVerification(t *testing.T) {
+	// decodeRTU must verify the trailing CRC.
 	c, _ := NewCodec("rtu")
-	raw, _ := c.Encode(&kernel.Request{Function: "read_coils", Address: "0", Count: 8, Metadata: map[string]any{"unit_id": byte(1)}})
-	raw[len(raw)-1] ^= 0xFF // corrupt CRC
-	resp, err := c.Decode(raw)
+	frame := []byte{0x01, 0x03, 0x04, 0x00, 0x0A, 0x00, 0x14}
+	crc := crc16(frame)
+	frame = append(frame, byte(crc), byte(crc>>8))
+	resp, err := c.Decode(frame)
 	if err != nil {
-		t.Fatalf("corrupt-CRC frame should not error under current code, got %v", err)
+		t.Fatalf("valid RTU frame rejected: %v", err)
 	}
-	if len(resp.Data) != 0 {
-		t.Errorf("data = %v, want empty", resp.Data)
+	if len(resp.Data) != 4 || resp.Data[0] != 0x00 || resp.Data[1] != 0x0A {
+		t.Errorf("data = %v, want [00 0A 00 14]", resp.Data)
+	}
+	frame[len(frame)-1] ^= 0xFF // corrupt CRC
+	if _, err := c.Decode(frame); err == nil {
+		t.Fatal("expected error for corrupt RTU CRC")
 	}
 }
 

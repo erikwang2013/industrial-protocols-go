@@ -66,7 +66,7 @@
 | protocols/ethernet/modbus/modbus.go:230 | `decodePDU` जब बाइट काउंट (`pdu[1]`) वास्तविक डेटा से अधिक होता है तो स्लाइस सीमा से बाहर पैनिक (दुर्भावनापूर्ण/क्षतिग्रस्त फ्रेम) | `2+n > len(pdu)` सीमा जाँच जोड़ें, पार्सिंग त्रुटि लौटाएँ |
 | protocols/ethernet/opcua/opcua.go:63,74 | `encodeHello` मैसेज की लंबाई ऑफ़सेट 8 (प्रोटोकॉल संस्करण स्लॉट) पर वापस लिखता है, जबकि विनिर्देश ऑफ़सेट 4 माँगता है | `sizePos` (ऑफ़सेट 4) पहले से नोट करें, सही स्थान पर वापस लिखें |
 | protocols/ethernet/opcua/opcua.go:82,89 | `encodeOpenSecureChannel` का लंबाई फ़ील्ड कभी वापस नहीं लिखा जाता, हमेशा 0 रहता है | अंत में वास्तविक फ्रेम लंबाई के अनुसार वापस लिखें |
-| protocols/ethernet/ethernetip/ethernetip.go:111,117 | `encodeReadTag` फ्रेम को 16+len(cipReq) आवंटित करता है लेकिन CIP अनुरोध [28:] पर लिखा जाता है; अतिरिक्त 12 बाइट्स के कारण `copy` पूरा CIP अनुरोध चुपचाप छोड़ देता है; लंबाई फ़ील्ड भी 12 कम है | आवंटन 28+len(cipReq) करें, length फ़ील्ड 4+len(cipReq) करें |
+| protocols/ethernet/ethernetip/ethernetip.go:77,94 | `encodeReadTag` CPF फ़ील्ड को ऑफ़सेट 12 से लिखता था, जिससे 24-बाइट encapsulation हेडर के sender context/options पर ओवरलैप होता था, और `encodeSession` options को [18:22] में लिखता था जो sender context से ओवरलैप करता था | CPF को हेडर के ठीक बाद ले जाया गया (interface handle@24, timeout@28, item count@30, item id@32, item length@34, CIP@36), encapsulation लंबाई 12+len(cipReq); `encodeSession` अब हेडर में नहीं लिखता (प्रोटोकॉल संस्करण 1 पेलोड [24:28] में है) |
 | protocols/ethernet/profinet/profinet.go:72 | `Decode` सीमा से बाहर `blockLen` पर स्लाइस सीमा से बाहर पैनिक करता है | `len(data) < 10+blockLen` जाँच जोड़ें |
 | protocols/fieldbus/canopen/canopen.go:102 | `Decode` की न्यूनतम लंबाई जाँच 4 है, लेकिन `unmarshalCAN` को `data[4:8]` चाहिए; 4~7 बाइट फ्रेम पैनिक करता है | न्यूनतम लंबाई 8 करें (वायर फॉर्मेट निश्चित 8 बाइट) |
 | protocols/fieldbus/dnp3/dnp3.go:121 | `decodeTPDU` `length<5` (`apduEnd < apduStart`) या अत्यधिक लंबाई (`apduEnd > len(data)`) पर स्लाइस सीमा से बाहर पैनिक करता है | `length < 5 || apduEnd > len(data)` की एक साथ जाँच करें और त्रुटि लौटाएँ |
@@ -93,7 +93,7 @@
 ## 4. शेष जोखिम
 
 1. **कम कवरेज मॉड्यूल**: profibus (35.7%), lonworks / asinterface / foundationfieldbus / iolink (37.9%) — परीक्षण केवल कुछ पथ कवर करते हैं; आगे Decode/Encode शाखाएँ और अपवाद पथ जोड़ने की सिफारिश की जाती है।
-2. **modbus RTU CRC सत्यापित नहीं**: `decodeRTU` CRC सत्यापित नहीं करता (परीक्षण `TestExtraRTUDecodesCorruptCRC` इस GAP को स्पष्ट रूप से प्रलेखित करता है और वर्तमान स्थिति में पास होता है)। वास्तविक डिवाइस के साथ इंटरऑपरेबिलिटी के लिए इसे जोड़ने की सिफारिश है।
+2. **modbus RTU CRC सत्यापित**: `decodeRTU` अब CRC सत्यापित करता है और खराब फ़्रेम अस्वीकार करता है (परीक्षण `TestExtraRTUCRCVerification`)।
 3. **canopen वायर फॉर्मेट सीमा**: `marshalCAN` केवल पहले 4 बाइट डेटा ले जाता है (`TestExtraSDOWritePayloadLostOnWire` द्वारा प्रलेखित); SDO मल्टी-बाइट पेलोड लिखना खो जाता है।
 4. **हार्डवेयर-निर्भर स्किप**: cpci / pci / vme बिना हार्डवेयर वाले वातावरण में `t.Skip` करते हैं (उचित)।
 5. **रिपॉज़िटरी में अस्थायी फ़ाइलें शेष**: रूट में अनट्रैक्ड `main.go` (प्रोब प्रोग्राम, गैर-मौजूद `probe/` मॉड्यूल का संदर्भ देता है), `scripts/`, `docs/*.png` — इस डिलीवरी का हिस्सा नहीं हैं, सफाई की सिफारिश की जाती है।

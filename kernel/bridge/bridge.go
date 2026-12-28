@@ -37,6 +37,10 @@ func (b *CmdBridge) Start() error {
 	b.cmd.Stdout = w2
 	b.cmd.Stderr = nil
 	if err := b.cmd.Start(); err != nil {
+		r.Close()
+		w.Close()
+		r2.Close()
+		w2.Close()
 		return err
 	}
 	b.pipe = transport.NewPipeTransport(r2, w, b.cmd.Path)
@@ -51,7 +55,9 @@ func (b *CmdBridge) Stop() error {
 		b.pipe.Close()
 	}
 	if b.cmd != nil && b.cmd.Process != nil {
-		return b.cmd.Process.Kill()
+		err := b.cmd.Process.Kill()
+		_ = b.cmd.Wait()
+		return err
 	}
 	return nil
 }

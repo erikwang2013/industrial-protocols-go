@@ -36,15 +36,18 @@ func ReadyHandler(driver func() (bridge.Bridge, kernel.Codec, error)) (pipeline.
 	return pipeline.Chain(
 		pipeline.Timeout(5 * time.Second),
 	)(func(ctx context.Context, req *kernel.Request) (*kernel.Response, error) {
-		raw, _ := codec.Encode(req)
-				if _, err := tr.Write(raw); err != nil {
-				return nil, err
-			}
+		raw, err := codec.Encode(req)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tr.Write(raw); err != nil {
+			return nil, err
+		}
 		buf := make([]byte, 64)
-			n, err := tr.Read(buf)
-			if err != nil {
-				return nil, err
-			}
+		n, err := tr.Read(buf)
+		if err != nil {
+			return nil, err
+		}
 		return codec.Decode(buf[:n])
 	}), nil
 }

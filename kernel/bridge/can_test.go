@@ -30,6 +30,14 @@ func TestCANBridge_StopBeforeStart(t *testing.T) {
 	}
 }
 
+func TestCANBridge_StartInvalidInterface(t *testing.T) {
+	b := NewCANBridge("definitely-not-a-can-iface0")
+	if err := b.Start(); err == nil {
+		b.Stop()
+		t.Fatal("expected error for unknown network interface")
+	}
+}
+
 func TestCANBridge_TransportBeforeStart(t *testing.T) {
 	b := NewCANBridge("vcan0")
 	tr := b.Transport()

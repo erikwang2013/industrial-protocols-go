@@ -16,7 +16,7 @@ func TestEncodeWhoIsExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []byte{0x82, 0x0B, 0x00, 0x04, 0x01, 0x00, 0x10, 0x03}
+	want := []byte{0x82, 0x0B, 0x00, 0x04, 0x01, 0x00, 0x10, 0x08}
 	if !bytes.Equal(raw, want) {
 		t.Errorf("who_is = % X, want % X", raw, want)
 	}
@@ -38,9 +38,9 @@ func TestEncodeReadPropertyExact(t *testing.T) {
 	raw, err := c.Encode(&kernel.Request{
 		Function: "read_property",
 		Metadata: map[string]any{
-			"object_type":      byte(0x02),
-			"object_instance":  float64(100),
-			"property_id":      float64(85),
+			"object_type":     byte(0x02),
+			"object_instance": float64(100),
+			"property_id":     float64(85),
 		},
 	})
 	if err != nil {
@@ -60,7 +60,7 @@ func TestEncodeReadPropertyExact(t *testing.T) {
 	}
 	// Object ID: 10-bit type << 22 | 22-bit instance.
 	objID := binary.BigEndian.Uint32(raw[10:14])
-	wantObjID := (uint32(0x02) & 0x3FF) << 22 | 100
+	wantObjID := (uint32(0x02)&0x3FF)<<22 | 100
 	if objID != wantObjID {
 		t.Errorf("object id = 0x%08X, want 0x%08X", objID, wantObjID)
 	}
@@ -113,7 +113,7 @@ func TestDecodeMetadata(t *testing.T) {
 		t.Errorf("apdu_type = %v, want 1 (unconfirmed)", resp.Metadata["apdu_type"])
 	}
 	if resp.Metadata["service"] != ServiceWhoIs {
-		t.Errorf("service = %v, want 3", resp.Metadata["service"])
+		t.Errorf("service = %v, want 8", resp.Metadata["service"])
 	}
 }
 

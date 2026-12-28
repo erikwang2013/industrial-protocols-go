@@ -26,19 +26,21 @@ func DialUDP(address string) (*UDPTransport, error) {
 
 func (t *UDPTransport) Read(p []byte) (int, error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.closed {
+		t.mu.Unlock()
 		return 0, net.ErrClosed
 	}
+	t.mu.Unlock()
 	return t.conn.Read(p)
 }
 
 func (t *UDPTransport) Write(p []byte) (int, error) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.closed {
+		t.mu.Unlock()
 		return 0, net.ErrClosed
 	}
+	t.mu.Unlock()
 	return t.conn.Write(p)
 }
 

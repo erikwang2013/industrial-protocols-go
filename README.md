@@ -201,44 +201,6 @@ make vet && make fmt
 |--------|------|
 | ![支付宝](docs/alipay.png) | ![微信](docs/weixinpay.png) |
 
-### 全球转账（国际银行汇款）
-
-适用于中国大陆以外用户的银行转账汇款：
-
-**收款人信息：**
-
-| 项目 | 内容 |
-|------|------|
-| 收款人姓名 | WANG KEXUN |
-| 收款账户号码 | 881015918251 |
-
-**收款银行：**
-
-| 项目 | 内容 |
-|------|------|
-| 银行名称 | ZA Bank Limited |
-| SWIFT Code | AABLHKHHXXX |
-| 银行编号 | 387 |
-| 银行地址 | Core F, Cyberport 3, 100 Cyberport Road, Hong Kong |
-
-**跨境汇款代理银行（中转银行，如需）：**
-
-> 请留意，此为跨境汇款代理银行（中转银行）信息，非收款银行信息。请向汇款银行查询是否需要提供代理银行信息。
-
-- **汇入港元、人民币及美元** — 代理银行为 Citibank：
-  - 银行名称：Citibank N.A. Hong Kong
-  - SWIFT Code：CITIHKHXXXX
-  - 银行编号：006
-  - 分行名称：Hong Kong Branch
-  - 分行编号：391
-  - 银行地址：Citibank Tower, Citibank Plaza, 3 Garden Road, Central, Hong Kong
-- **汇入其他币种** — 代理银行为 BNY Mellon：
-  - 银行名称：THE BANK OF NEW YORK MELLON
-  - SWIFT Code：IRVTUS3NXXX
-  - 银行地址：THE BANK OF NEW YORK MELLON, 240 GREENWICH STREET, NEW YORK, United States
-
----
-
 ## License
 
 MIT — Copyright (c) 2026 erik <erik@erik.xyz> — https://erik.xyz

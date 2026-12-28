@@ -13,10 +13,10 @@ import (
 
 type MqttProtocol struct{}
 
-func New() *MqttProtocol                             { return &MqttProtocol{} }
-func (p *MqttProtocol) Name() string                 { return "mqtt" }
-func (p *MqttProtocol) Variants() []string           { return []string{"tcp", "ws"} }
-func (p *MqttProtocol) DefaultPort() int             { return 1883 }
+func New() *MqttProtocol                   { return &MqttProtocol{} }
+func (p *MqttProtocol) Name() string       { return "mqtt" }
+func (p *MqttProtocol) Variants() []string { return []string{"tcp", "ws"} }
+func (p *MqttProtocol) DefaultPort() int   { return 1883 }
 
 func (p *MqttProtocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "tcp" && v != "ws" {
@@ -120,6 +120,9 @@ func (c *mqttCodec) encodeSubscribe(req *kernel.Request) ([]byte, error) {
 func (c *mqttCodec) decodePublish(data []byte) (*kernel.Response, error) {
 	offset := 1
 	_, n := decodeRemainingLength(data[offset:])
+	if n == 0 {
+		return nil, fmt.Errorf("mqtt: invalid remaining length")
+	}
 	offset += n
 	if offset+2 > len(data) {
 		return nil, fmt.Errorf("mqtt: publish frame too short for topic length")
@@ -151,6 +154,9 @@ func encodeRemainingLength(w io.Writer, n int) {
 func decodeRemainingLength(data []byte) (int, int) {
 	var length, multiplier int
 	for i, b := range data {
+		if i >= 4 { // MQTT remaining length is at most 4 bytes
+			return 0, 0
+		}
 		length += int(b&0x7F) << multiplier
 		if b&0x80 == 0 {
 			return length, i + 1
@@ -161,6 +167,9 @@ func decodeRemainingLength(data []byte) (int, int) {
 }
 
 func writeString(w io.Writer, s string) error {
+	if len(s) > 0xFFFF {
+		return fmt.Errorf("mqtt: string too long (%d bytes)", len(s))
+	}
 	if err := binary.Write(w, binary.BigEndian, uint16(len(s))); err != nil {
 		return err
 	}

@@ -31,7 +31,7 @@ func TestEncodeWhoIs(t *testing.T) {
 		t.Errorf("expected broadcast 0x81, got 0x%02X", data[0])
 	}
 	if data[7] != ServiceWhoIs {
-		t.Errorf("expected Who-Is (3), got %d", data[7])
+		t.Errorf("expected Who-Is (8), got %d", data[7])
 	}
 }
 

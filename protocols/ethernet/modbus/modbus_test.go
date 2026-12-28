@@ -120,8 +120,8 @@ func TestProtocolInterface(t *testing.T) {
 		t.Errorf("expected 502, got %d", p.DefaultPort())
 	}
 	variants := p.Variants()
-	if len(variants) != 3 {
-		t.Errorf("expected 3 variants, got %d", len(variants))
+	if len(variants) != 2 || variants[0] != "tcp" || variants[1] != "rtu" {
+		t.Errorf("expected variants [tcp rtu], got %v", variants)
 	}
 }
 

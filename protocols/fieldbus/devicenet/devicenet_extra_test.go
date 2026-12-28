@@ -86,7 +86,9 @@ func TestExtraDecodeMetadata(t *testing.T) {
 
 func TestExtraDecodeTooShort(t *testing.T) {
 	c, _ := New().NewCodec("can")
-	if _, err := c.Decode(make([]byte, 3)); err == nil {
-		t.Fatal("expected error for 3-byte frame")
+	for _, n := range []int{0, 3, 4, 7} {
+		if _, err := c.Decode(make([]byte, n)); err == nil {
+			t.Errorf("expected error for %d-byte frame", n)
+		}
 	}
 }

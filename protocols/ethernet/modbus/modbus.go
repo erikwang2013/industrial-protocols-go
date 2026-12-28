@@ -5,6 +5,7 @@ package modbus
 import (
 	"encoding/binary"
 	"fmt"
+	"sync"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 )
@@ -15,8 +16,8 @@ type ModbusProtocol struct{}
 // NewProtocol returns a new ModbusProtocol.
 func NewProtocol() *ModbusProtocol { return &ModbusProtocol{} }
 
-func (p *ModbusProtocol) Name() string      { return "modbus" }
-func (p *ModbusProtocol) Variants() []string { return []string{"tcp", "rtu", "ascii"} }
+func (p *ModbusProtocol) Name() string       { return "modbus" }
+func (p *ModbusProtocol) Variants() []string { return []string{"tcp", "rtu"} }
 func (p *ModbusProtocol) DefaultPort() int   { return 502 }
 
 func (p *ModbusProtocol) NewCodec(variant string) (kernel.Codec, error) {
@@ -31,6 +32,7 @@ func (p *ModbusProtocol) NewCodec(variant string) (kernel.Codec, error) {
 // modbusCodec is a kernel.Codec for Modbus TCP and RTU.
 type modbusCodec struct {
 	variant     string
+	mu          sync.Mutex
 	transaction uint16
 }
 
@@ -120,12 +122,15 @@ func parseAddr(s string) uint16 {
 
 // encodeTCP builds a Modbus TCP frame (MBAP header + PDU).
 func (c *modbusCodec) encodeTCP(mr modbusRequest) []byte {
+	c.mu.Lock()
 	c.transaction++
+	tx := c.transaction
+	c.mu.Unlock()
 	pdu := c.encodePDU(mr)
 	buf := make([]byte, 7+len(pdu))
-	binary.BigEndian.PutUint16(buf[0:2], c.transaction)
-	binary.BigEndian.PutUint16(buf[2:4], 0)                       // protocol ID
-	binary.BigEndian.PutUint16(buf[4:6], uint16(len(pdu)+1))      // length (UID + PDU)
+	binary.BigEndian.PutUint16(buf[0:2], tx)
+	binary.BigEndian.PutUint16(buf[2:4], 0)                  // protocol ID
+	binary.BigEndian.PutUint16(buf[4:6], uint16(len(pdu)+1)) // length (UID + PDU)
 	buf[6] = mr.unitID
 	copy(buf[7:], pdu)
 	return buf
@@ -158,10 +163,15 @@ func (c *modbusCodec) encodeRTU(mr modbusRequest) []byte {
 
 // decodeRTU parses a Modbus RTU frame.
 func (c *modbusCodec) decodeRTU(data []byte) (*kernel.Response, error) {
-	if len(data) < 5 {
+	if len(data) < 4 {
 		return nil, fmt.Errorf("modbus: rtu frame too short (%d bytes)", len(data))
 	}
-	pdu := data[1 : len(data)-2]
+	crcoff := len(data) - 2
+	want := binary.LittleEndian.Uint16(data[crcoff:])
+	if got := crc16(data[:crcoff]); got != want {
+		return nil, fmt.Errorf("modbus: rtu crc mismatch (got %04X, want %04X)", want, got)
+	}
+	pdu := data[1:crcoff]
 	return c.decodePDU(pdu)
 }
 

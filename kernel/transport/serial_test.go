@@ -5,6 +5,7 @@ package transport
 import (
 	"net"
 	"testing"
+	"time"
 )
 
 func TestNewSerial_NilPort(t *testing.T) {
@@ -63,5 +64,29 @@ func TestSerialTransport_Echo(t *testing.T) {
 	}
 	if _, err := tr.Write(buf); err == nil || err.Error() != "transport: serial port closed" {
 		t.Errorf("write after close: expected closed error, got %v", err)
+	}
+}
+
+func TestSerialTransport_CloseUnblocksRead(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	tr, err := NewSerial(c1, "/dev/ttyS0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := tr.Read(make([]byte, 4))
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	go tr.Close()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("expected error from interrupted Read")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not unblock Read")
 	}
 }

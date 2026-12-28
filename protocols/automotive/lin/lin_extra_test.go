@@ -45,6 +45,26 @@ func TestCalcClassicChecksum(t *testing.T) {
 	if got := calcClassicChecksum(nil); got != 0xFF {
 		t.Errorf("classic checksum of empty = 0x%02X, want 0xFF", got)
 	}
+	// Sum > 0xFF must fold the carry: 0x80+0x80 = 0x100 -> 0x01, ^0x01 = 0xFE.
+	if got := calcClassicChecksum([]byte{0x80, 0x80}); got != 0xFE {
+		t.Errorf("classic checksum with carry = 0x%02X, want 0xFE", got)
+	}
+}
+
+func TestDecodeEmptyPayloadFrame(t *testing.T) {
+	c, _ := New().NewCodec("uart")
+	// Sync + PID + classic checksum of empty payload: 3 bytes is a valid frame.
+	frame := []byte{0x55, 0x4C, calcClassicChecksum(nil)}
+	resp, err := c.Decode(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Metadata["id"] != int(0x0C) {
+		t.Errorf("id = %v, want 12", resp.Metadata["id"])
+	}
+	if len(resp.Data) != 0 {
+		t.Errorf("data = %v, want empty", resp.Data)
+	}
 }
 
 func TestCalcEnhancedChecksum(t *testing.T) {

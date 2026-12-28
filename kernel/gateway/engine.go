@@ -27,8 +27,7 @@ func (e *GatewayEngine) Transform(ctx context.Context, srcTransport, dstTranspor
 		if rule.Src == nil || rule.Dst == nil || rule.Map == nil {
 			continue // 跳过未配置完整的规则
 		}
-		srcName := rule.Src.Name()
-		srcCodec, err := rule.Src.NewCodec(srcName)
+		srcCodec, err := rule.Src.NewCodec(defaultVariant(rule.Src))
 		if err != nil {
 			continue
 		}
@@ -50,8 +49,7 @@ func (e *GatewayEngine) Transform(ctx context.Context, srcTransport, dstTranspor
 			return nil, fmt.Errorf("gateway: src decode: %w", err)
 		}
 
-		dstName := rule.Dst.Name()
-		dstCodec, err := rule.Dst.NewCodec(dstName)
+		dstCodec, err := rule.Dst.NewCodec(defaultVariant(rule.Dst))
 		if err != nil {
 			return nil, fmt.Errorf("gateway: dst codec: %w", err)
 		}
@@ -70,4 +68,13 @@ func (e *GatewayEngine) Transform(ctx context.Context, srcTransport, dstTranspor
 		return dstCodec.Decode(buf[:n2])
 	}
 	return nil, fmt.Errorf("gateway: no matching rule found")
+}
+
+// defaultVariant returns the protocol's first supported variant (the variant
+// name, not the protocol name) for codec construction.
+func defaultVariant(p kernel.Protocol) string {
+	if vs := p.Variants(); len(vs) > 0 {
+		return vs[0]
+	}
+	return p.Name()
 }

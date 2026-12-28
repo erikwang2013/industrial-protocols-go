@@ -73,7 +73,7 @@ func (c *dnCodec) Encode(req *kernel.Request) ([]byte, error) {
 
 // Decode deserializes wire data into a kernel.Response.
 func (c *dnCodec) Decode(data []byte) (*kernel.Response, error) {
-	if len(data) < 4 {
+	if len(data) < 8 {
 		return nil, fmt.Errorf("devicenet: frame too short")
 	}
 	f := unmarshalCAN(data)

@@ -4,6 +4,7 @@ package mqtt
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
@@ -105,5 +106,27 @@ func TestExtraDecodeTooShort(t *testing.T) {
 	c, _ := New().NewCodec("tcp")
 	if _, err := c.Decode([]byte{0x30}); err == nil {
 		t.Fatal("expected error for 1-byte frame")
+	}
+}
+
+func TestExtraDecodeMalformedRemainingLength(t *testing.T) {
+	c, _ := New().NewCodec("tcp")
+	// Continuation bit set but no terminating byte.
+	if _, err := c.Decode([]byte{0x30, 0x80}); err == nil {
+		t.Fatal("expected error for truncated remaining length")
+	}
+	// Five continuation bytes exceed the 4-byte MQTT limit.
+	if _, err := c.Decode([]byte{0x30, 0x80, 0x80, 0x80, 0x80, 0x01}); err == nil {
+		t.Fatal("expected error for remaining length > 4 bytes")
+	}
+}
+
+func TestExtraEncodeTopicTooLong(t *testing.T) {
+	c, _ := New().NewCodec("tcp")
+	if _, err := c.Encode(&kernel.Request{
+		Function: "publish",
+		Address:  strings.Repeat("a", 65536),
+	}); err == nil {
+		t.Fatal("expected error for topic longer than 65535 bytes")
 	}
 }

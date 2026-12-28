@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel/transport"
@@ -51,6 +52,14 @@ func (m *ConnectionManager) Register(cfg *DeviceConfig) error {
 		return fmt.Errorf("connection: device %q already registered", cfg.Name)
 	}
 
+	if _, ok := m.strategy.(*EagerStrategy); ok {
+		conn, err := m.strategy.Dial(cfg.Network, cfg.Addr, cfg.Timeout)
+		if err != nil {
+			return fmt.Errorf("connection: eager dial %q: %w", cfg.Name, err)
+		}
+		conn.Close()
+	}
+
 	if cfg.Pool != nil && cfg.Pool.MaxSize > 0 {
 		deviceAddr := cfg.Addr
 		deviceNetwork := cfg.Network
@@ -69,12 +78,13 @@ func (m *ConnectionManager) Register(cfg *DeviceConfig) error {
 func (m *ConnectionManager) Acquire(name string) (transport.Transport, error) {
 	m.mu.RLock()
 	cfg, ok := m.configs[name]
+	pool := m.pools[name]
 	m.mu.RUnlock()
 	if !ok {
 		return nil, fmt.Errorf("connection: unknown device %q", name)
 	}
 
-	if pool, ok := m.pools[name]; ok {
+	if pool != nil {
 		conn, err := pool.Get()
 		if err != nil {
 			return nil, fmt.Errorf("connection: pool acquire %q: %w", name, err)
@@ -86,13 +96,15 @@ func (m *ConnectionManager) Acquire(name string) (transport.Transport, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connection: dial %q: %w", name, err)
 	}
-	return &simpleTransport{conn: conn, addr: cfg.Addr, alive: true}, nil
+	st := &simpleTransport{conn: conn, addr: cfg.Addr}
+	st.alive.Store(true)
+	return st, nil
 }
 
 // Release 归还 Transport。池化策略时放回池中，其他策略时关闭连接。
 func (m *ConnectionManager) Release(t transport.Transport) {
 	if pt, ok := t.(*poolTransport); ok {
-		pt.pool.Put(pt.conn)
+		pt.release()
 		return
 	}
 	t.Close()
@@ -119,25 +131,45 @@ func (m *ConnectionManager) Shutdown() {
 }
 
 type poolTransport struct {
-	conn net.Conn
-	pool *ConnPool
-	addr string
+	conn     net.Conn
+	pool     *ConnPool
+	addr     string
+	mu       sync.Mutex
+	released bool
 }
 
 func (t *poolTransport) Read(p []byte) (int, error)  { return t.conn.Read(p) }
 func (t *poolTransport) Write(p []byte) (int, error) { return t.conn.Write(p) }
-func (t *poolTransport) Close() error                { t.pool.Put(t.conn); return nil }
-func (t *poolTransport) Addr() string                { return t.addr }
-func (t *poolTransport) Alive() bool                 { return t.conn != nil }
+
+func (t *poolTransport) release() {
+	t.mu.Lock()
+	if t.released {
+		t.mu.Unlock()
+		return
+	}
+	t.released = true
+	t.mu.Unlock()
+	t.pool.Put(t.conn)
+}
+
+func (t *poolTransport) Close() error { t.release(); return nil }
+
+func (t *poolTransport) Addr() string { return t.addr }
+
+func (t *poolTransport) Alive() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.conn != nil && !t.released
+}
 
 type simpleTransport struct {
 	conn  net.Conn
 	addr  string
-	alive bool
+	alive atomic.Bool
 }
 
 func (t *simpleTransport) Read(p []byte) (int, error)  { return t.conn.Read(p) }
 func (t *simpleTransport) Write(p []byte) (int, error) { return t.conn.Write(p) }
-func (t *simpleTransport) Close() error                { t.alive = false; return t.conn.Close() }
+func (t *simpleTransport) Close() error                { t.alive.Store(false); return t.conn.Close() }
 func (t *simpleTransport) Addr() string                { return t.addr }
-func (t *simpleTransport) Alive() bool                 { return t.alive }
+func (t *simpleTransport) Alive() bool                 { return t.alive.Load() }

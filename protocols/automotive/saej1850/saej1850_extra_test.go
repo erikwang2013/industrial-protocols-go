@@ -21,15 +21,15 @@ func newCodec(t *testing.T) *j1850Codec {
 
 func TestBuildIDs(t *testing.T) {
 	c := newCodec(t)
-	// Priority 6 << 26 | ext 1 << 25 | PF | PS | SA.
-	if got := c.buildPhysicalReqID(); got != 0x1ADA01F1 {
-		t.Errorf("physical request ID = 0x%08X, want 0x1ADA01F1", got)
+	// Priority 6 << 26 | PF | PS | SA (bit 25 reserved, clear).
+	if got := c.buildPhysicalReqID(); got != 0x18DA01F1 {
+		t.Errorf("physical request ID = 0x%08X, want 0x18DA01F1", got)
 	}
-	if got := c.buildPhysicalRespID(); got != 0x1ADAF101 {
-		t.Errorf("physical response ID = 0x%08X, want 0x1ADAF101", got)
+	if got := c.buildPhysicalRespID(); got != 0x18DAF101 {
+		t.Errorf("physical response ID = 0x%08X, want 0x18DAF101", got)
 	}
-	if got := c.buildFunctionalID(); got != 0x1ADB33F1 {
-		t.Errorf("functional ID = 0x%08X, want 0x1ADB33F1", got)
+	if got := c.buildFunctionalID(); got != 0x18DB33F1 {
+		t.Errorf("functional ID = 0x%08X, want 0x18DB33F1", got)
 	}
 }
 
@@ -37,19 +37,28 @@ func TestBuildIDsCustomAddresses(t *testing.T) {
 	c := newCodec(t)
 	c.targetAddr = 0x10
 	c.sourceAddr = 0x02
-	if got := c.buildPhysicalReqID(); got != 0x1ADA1002 {
-		t.Errorf("physical request ID = 0x%08X, want 0x1ADA1002", got)
+	if got := c.buildPhysicalReqID(); got != 0x18DA1002 {
+		t.Errorf("physical request ID = 0x%08X, want 0x18DA1002", got)
 	}
-	if got := c.buildPhysicalRespID(); got != 0x1ADA0210 {
-		t.Errorf("physical response ID = 0x%08X, want 0x1ADA0210", got)
+	if got := c.buildPhysicalRespID(); got != 0x18DA0210 {
+		t.Errorf("physical response ID = 0x%08X, want 0x18DA0210", got)
 	}
 }
 
 func TestBuildIDsCustomPriority(t *testing.T) {
 	c := newCodec(t)
 	c.priority = 2
-	if got := c.buildFunctionalID(); got != 0x0ADB33F1 {
-		t.Errorf("functional ID with priority 2 = 0x%08X, want 0x0ADB33F1", got)
+	if got := c.buildFunctionalID(); got != 0x08DB33F1 {
+		t.Errorf("functional ID with priority 2 = 0x%08X, want 0x08DB33F1", got)
+	}
+}
+
+func TestExtraDecodeShortBounds(t *testing.T) {
+	c := newCodec(t)
+	for _, n := range []int{0, 3, 4, 7} {
+		if _, err := c.Decode(make([]byte, n)); err == nil {
+			t.Errorf("expected error for %d-byte frame", n)
+		}
 	}
 }
 
@@ -84,7 +93,7 @@ func TestEncodeMode01PID(t *testing.T) {
 
 func TestDecodeMetadataTypes(t *testing.T) {
 	c := newCodec(t)
-	// Functional request frame: 0x1ADB33F1.
+	// Functional request frame: 0x18DB33F1.
 	raw, _ := c.Encode(&kernel.Request{Function: "broadcast", Data: []byte{1}})
 	resp, err := c.Decode(raw)
 	if err != nil {

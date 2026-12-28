@@ -23,8 +23,8 @@ type EthernetIPProtocol struct{}
 func New() *EthernetIPProtocol { return &EthernetIPProtocol{} }
 
 func (p *EthernetIPProtocol) Name() string       { return "ethernetip" }
-func (p *EthernetIPProtocol) Variants() []string  { return []string{"tcp"} }
-func (p *EthernetIPProtocol) DefaultPort() int    { return 44818 }
+func (p *EthernetIPProtocol) Variants() []string { return []string{"tcp"} }
+func (p *EthernetIPProtocol) DefaultPort() int   { return 44818 }
 
 func (p *EthernetIPProtocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "tcp" {
@@ -77,9 +77,7 @@ func (c *enipCodec) Decode(data []byte) (*kernel.Response, error) {
 func (c *enipCodec) encodeSession(cmd uint16) []byte {
 	hdr := make([]byte, 24)
 	binary.LittleEndian.PutUint16(hdr[0:2], cmd)
-	binary.LittleEndian.PutUint16(hdr[2:4], 4) // length
-	binary.LittleEndian.PutUint32(hdr[18:22], 1)
-	payload := []byte{0x01, 0x00, 0x00, 0x00} // protocol version 1
+	payload := []byte{0x01, 0x00, 0x00, 0x00} // protocol version 1, options 0
 	binary.LittleEndian.PutUint16(hdr[2:4], uint16(len(payload)))
 	return append(hdr, payload...)
 }
@@ -108,20 +106,19 @@ func (c *enipCodec) encodeReadTag(session uint32, tagName string) ([]byte, error
 	cipReq[6] = byte(len(tagName))
 	copy(cipReq[7:], tagName)
 
-	totalLen := 4 + len(cipReq) // 24 字节头部之后的 item 头(4) + CIP 请求
+	// Encapsulation length counts everything after the 24-byte header:
+	// interface handle(4) + timeout(2) + item count(2) + item ID(2) + item length(2) + CIP.
+	totalLen := 12 + len(cipReq)
 	binary.LittleEndian.PutUint16(hdr[2:4], uint16(totalLen))
-	// Interface handle (4) + Timeout (2) + ItemCount (2) + ItemID (2) + ItemLength (2)
-	binary.LittleEndian.PutUint32(hdr[12:16], 0) // interface handle
-	binary.LittleEndian.PutUint16(hdr[16:18], 0) // timeout
 
-	payload := make([]byte, 28+len(cipReq))
+	payload := make([]byte, 24+totalLen)
 	copy(payload, hdr)
-	binary.LittleEndian.PutUint32(payload[12:16], 0)     // interface handle
-	binary.LittleEndian.PutUint16(payload[20:22], 0)      // timeout
-	binary.LittleEndian.PutUint16(payload[22:24], 1)      // 1 item
-	binary.LittleEndian.PutUint16(payload[24:26], 0x00B2) // unconnected data item
-	binary.LittleEndian.PutUint16(payload[26:28], uint16(len(cipReq)))
-	copy(payload[28:], cipReq)
+	binary.LittleEndian.PutUint32(payload[24:28], 0)      // interface handle
+	binary.LittleEndian.PutUint16(payload[28:30], 0)      // timeout
+	binary.LittleEndian.PutUint16(payload[30:32], 1)      // 1 item
+	binary.LittleEndian.PutUint16(payload[32:34], 0x00B2) // unconnected data item
+	binary.LittleEndian.PutUint16(payload[34:36], uint16(len(cipReq)))
+	copy(payload[36:], cipReq)
 
 	return payload, nil
 }

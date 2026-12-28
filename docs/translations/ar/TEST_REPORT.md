@@ -66,7 +66,7 @@
 | protocols/ethernet/modbus/modbus.go:230 | تجاوز حدود المصفوفة عند فك الترميز عندما يتجاوز عدد البايتات (`pdu[1]`) البيانات الفعلية (إطار خبيث/تالف) | إضافة فحص حد `2+n > len(pdu)` وإرجاع خطأ تحليل |
 | protocols/ethernet/opcua/opcua.go:63,74 | `encodeHello` يعيد كتابة طول الرسالة عند الإزاحة 8 (موضع إصدار البروتوكول)، بينما تتطلب المواصفات الإزاحة 4 | تسجيل `sizePos` مسبقًا (الإزاحة 4) وإعادة الكتابة في الموضع الصحيح |
 | protocols/ethernet/opcua/opcua.go:82,89 | حقل الطول في `encodeOpenSecureChannel` لم يُعاد كتابته أبدًا، وظل صفرًا دائمًا | إعادة الكتابة في النهاية وفقًا لطول الإطار الفعلي |
-| protocols/ethernet/ethernetip/ethernetip.go:111,117 | `encodeReadTag` يخصص إطارًا بحجم 16+len(cipReq) لكن طلب CIP يُكتب عند [28:]، والـ 12 بايت الزائدة تسبب إسقاط `copy` لطلب CIP كاملًا بصمت؛ وحقل الطول ينقصه 12 بالمقابل | التخصيص أصبح 28+len(cipReq)، وحقل length أصبح 4+len(cipReq) |
+| protocols/ethernet/ethernetip/ethernetip.go:77,94 | كتب `encodeReadTag` حقول CPF ابتداءً من الإزاحة 12 فغطّى sender context/options في ترويسة التغليف ذات 24 بايت، كما كتب `encodeSession` خيارات options في [18:22] متداخلة مع sender context | نُقلت حقول CPF بعد الترويسة مباشرةً (interface handle@24، timeout@28، item count@30، item id@32، item length@34، CIP@36)، وطول التغليف أصبح 12+len(cipReq)؛ ولم يعد `encodeSession` يكتب في الترويسة (إصدار البروتوكول 1 في الحمولة [24:28]) |
 | protocols/ethernet/profinet/profinet.go:72 | `Decode` يسبب انهيار تجاوز حدود المصفوفة عند `blockLen` خارج النطاق | إضافة فحص `len(data) < 10+blockLen` |
 | protocols/fieldbus/canopen/canopen.go:102 | الحد الأدنى للطول في `Decode` هو 4، لكن `unmarshalCAN` يتطلب `data[4:8]`، فالإطارات من 4 إلى 7 بايت تسبب انهيارًا | تغيير الحد الأدنى إلى 8 (تنسيق الخط ثابت 8 بايت) |
 | protocols/fieldbus/dnp3/dnp3.go:121 | `decodeTPDU` يسبب انهيار تجاوز حدود المصفوفة عند `length<5` (عندما يكون `apduEnd < apduStart`) أو عند `length` كبير جدًا (عندما يكون `apduEnd > len(data)`) | توحيد التحقق `length < 5 || apduEnd > len(data)` ثم إرجاع خطأ |
@@ -93,7 +93,7 @@
 ## 4. المخاطر المتبقية
 
 1. **الوحدات منخفضة التغطية**: profibus (35.7%)، lonworks / asinterface / foundationfieldbus / iolink (37.9%) — الاختبارات تغطي مسارات قليلة فقط، ويُوصى لاحقًا بإضافة فروع Decode/Encode والمسارات غير الطبيعية.
-2. **CRC الخاص بـ modbus RTU غير مُتحقق منه**: `decodeRTU` لا يتحقق من CRC (اختبار `TestExtraRTUDecodesCorruptCRC` يوثّق هذه الفجوة صراحةً ويمر كما هو). يُوصى بإضافته عند التكامل مع أجهزة حقيقية.
+2. **تم التحقق من CRC الخاص بـ modbus RTU**: `decodeRTU` يتحقق الآن من CRC ويرفض الإطارات التالفة (`TestExtraRTUCRCVerification`).
 3. **قيد تنسيق خط canopen**: `marshalCAN` يحمل أول 4 بايتات من البيانات فقط (`TestExtraSDOWritePayloadLostOnWire` يوثّق ذلك)، فتُفقد حمولات SDO متعددة البايتات عند الكتابة.
 4. **تخطي الاختبارات المعتمدة على الأجهزة**: cpci / pci / vme تستخدم `t.Skip` في بيئة بلا أجهزة (منطقي).
 5. **ملفات مؤقتة متبقية في المستودع**: ملف `main.go` غير المتتبع في الجذر (برنامج استكشاف يشير إلى وحدة `probe/` غير موجودة)، و`scripts/`، و`docs/*.png` — لا تنتمي لهذا التسليم، ويُوصى بتنظيفها.

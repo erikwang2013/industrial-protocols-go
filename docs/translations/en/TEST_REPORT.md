@@ -66,7 +66,7 @@ Commands: `go test ./...` and `go test -cover ./...` (executed per module with e
 | protocols/ethernet/modbus/modbus.go:230 | `decodePDU` byte count (`pdu[1]`) exceeding actual data causes slice out-of-bounds panic (malicious/corrupt frames) | Added `2+n > len(pdu)` boundary check, returns parse error |
 | protocols/ethernet/opcua/opcua.go:63,74 | `encodeHello` writes the message length back at offset 8 (protocol version slot); the spec requires offset 4 | Record `sizePos` (offset 4) early, write back at the correct position |
 | protocols/ethernet/opcua/opcua.go:82,89 | `encodeOpenSecureChannel` length field never written back, always 0 | Write back the actual frame length at the end |
-| protocols/ethernet/ethernetip/ethernetip.go:111,117 | `encodeReadTag` allocates 16+len(cipReq) but the CIP request is written at [28:]; the extra 12 bytes make `copy` silently drop the entire CIP request; length field also 12 short | Allocation changed to 28+len(cipReq), length field changed to 4+len(cipReq) |
+| protocols/ethernet/ethernetip/ethernetip.go:77,94 | `encodeReadTag` wrote the CPF fields starting at offset 12, overwriting the sender context/options of the 24-byte encapsulation header, and `encodeSession` wrote options at [18:22] overlapping sender context | CPF moved right after the header (interface handle@24, timeout@28, item count@30, item id@32, item length@34, CIP@36), encapsulation length is 12+len(cipReq); `encodeSession` no longer writes into the header (protocol version 1 sits in the payload [24:28]) |
 | protocols/ethernet/profinet/profinet.go:72 | `Decode` slices out of bounds for out-of-range `blockLen` | Added `len(data) < 10+blockLen` check |
 | protocols/fieldbus/canopen/canopen.go:102 | `Decode` minimum length check is 4, but `unmarshalCAN` needs `data[4:8]`; 4~7-byte frames panic | Minimum length changed to 8 (wire format fixed at 8 bytes) |
 | protocols/fieldbus/dnp3/dnp3.go:121 | `decodeTPDU` slices out of bounds for `length<5` (`apduEnd < apduStart`) or oversized `length` (`apduEnd > len(data)`) | Unified validation `length < 5 || apduEnd > len(data)` before returning an error |
@@ -93,7 +93,7 @@ Commands: `go test ./...` and `go test -cover ./...` (executed per module with e
 ## 4. Remaining Risks
 
 1. **Low-coverage modules**: profibus (35.7%), lonworks / asinterface / foundationfieldbus / iolink (37.9%) — tests cover only a few paths; recommend adding Decode/Encode branches and error paths later.
-2. **Modbus RTU CRC not validated**: `decodeRTU` does not check CRC (test `TestExtraRTUDecodesCorruptCRC` explicitly documents this GAP and passes as-is). Recommend adding it when interop with real devices matters.
+2. **Modbus RTU CRC validated**: `decodeRTU` now checks the CRC and rejects corrupt frames (test `TestExtraRTUCRCVerification`).
 3. **CANopen wire format limitation**: `marshalCAN` carries only the first 4 data bytes (`TestExtraSDOWritePayloadLostOnWire` documents this); multi-byte SDO write payloads are lost.
 4. **Hardware-dependent skips**: cpci / pci / vme use `t.Skip` in environments without hardware (reasonable).
 5. **Leftover temp files in repo**: untracked root `main.go` (probe program referencing nonexistent `probe/` module), `scripts/`, `docs/*.png` — not part of this delivery; recommend cleanup.

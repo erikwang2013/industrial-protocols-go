@@ -115,6 +115,53 @@ func TestDecodeFrameMetadata(t *testing.T) {
 	}
 }
 
+func TestDecodeSlotIDAndCycleMasks(t *testing.T) {
+	c, _ := New().NewCodec("can")
+	// slotID is 10 bits: 0x2AB fits; cycle is masked to 6 bits.
+	raw := marshalCAN(bridge.CANFrame{
+		ID:   uint32(0x01000000) | (uint32(0x2AB) << 10) | 0x3F,
+		Data: []byte{1, 2, 3, 4},
+		Ext:  true,
+	})
+	resp, err := c.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Metadata["slot_id"] != uint16(0x2AB) {
+		t.Errorf("decoded slot_id = %v, want 0x2AB", resp.Metadata["slot_id"])
+	}
+	if resp.Metadata["cycle"] != uint16(0x3F) {
+		t.Errorf("decoded cycle = %v, want 0x3F", resp.Metadata["cycle"])
+	}
+	// Encoding a cycle > 63 must not bleed into the slot bits.
+	enc, err := c.Encode(&kernel.Request{
+		Function: "frame",
+		Metadata: map[string]any{"cycle": float64(0x41)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2, err := c.Decode(enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp2.Metadata["slot_id"] != uint16(1) {
+		t.Errorf("slot_id after cycle overflow = %v, want 1", resp2.Metadata["slot_id"])
+	}
+	if resp2.Metadata["cycle"] != uint16(1) {
+		t.Errorf("cycle after mask = %v, want 1", resp2.Metadata["cycle"])
+	}
+}
+
+func TestExtraDecodeShortBounds(t *testing.T) {
+	c, _ := New().NewCodec("can")
+	for _, n := range []int{0, 3, 4, 7} {
+		if _, err := c.Decode(make([]byte, n)); err == nil {
+			t.Errorf("expected error for %d-byte frame", n)
+		}
+	}
+}
+
 func TestMarshalCANExtFlag(t *testing.T) {
 	// ID with the extended bit set is masked on unmarshal, flag preserved.
 	f := unmarshalCAN(marshalCAN(bridge.CANFrame{ID: 0x1FFFFFFF, Data: []byte{1, 2, 3, 4}, Ext: true}))

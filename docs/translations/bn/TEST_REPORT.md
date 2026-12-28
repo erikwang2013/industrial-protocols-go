@@ -66,7 +66,7 @@
 | protocols/ethernet/modbus/modbus.go:230 | `decodePDU`-এর বাইট কাউন্ট (`pdu[1]`) প্রকৃত ডেটার চেয়ে বড় হলে স্লাইস আউট-অফ-বাউন্ডস panic (দূষিত/ক্ষতিকারক ফ্রেম) | `2+n > len(pdu)` বাউন্ডারি চেক যোগ করা, পার্সিং এরর রিটার্ন করে |
 | protocols/ethernet/opcua/opcua.go:63,74 | `encodeHello` মেসেজ দৈর্ঘ্য অফসেট 8 (প্রোটোকল ভার্সন স্লট)-এ ব্যাকফিল করে; স্পেক অনুযায়ী অফসেট 4 হওয়া উচিত | `sizePos` (অফসেট 4) আগে থেকে রেকর্ড করে সঠিক অবস্থানে ব্যাকফিল করা |
 | protocols/ethernet/opcua/opcua.go:82,89 | `encodeOpenSecureChannel`-এর লেন্থ ফিল্ড কখনো ব্যাকফিল হয় না, সর্বদা 0 থাকে | শেষে প্রকৃত ফ্রেম দৈর্ঘ্য অনুযায়ী ব্যাকফিল করা |
-| protocols/ethernet/ethernetip/ethernetip.go:111,117 | `encodeReadTag` ফ্রেম বরাদ্দ করে 16+len(cipReq) কিন্তু CIP রিকোয়েস্ট লেখা হয় [28:]-এ; অতিরিক্ত ১২ বাইটের কারণে `copy` নীরবে পুরো CIP রিকোয়েস্ট বাদ দেয়; লেন্থ ফিল্ডও ১২ কম | বরাদ্দ 28+len(cipReq) করা, length ফিল্ড 4+len(cipReq) করা |
+| protocols/ethernet/ethernetip/ethernetip.go:77,94 | `encodeReadTag` CPF ফিল্ডগুলো 12 অফসেট থেকে লিখছিল, ফলে 24-বাইট এনক্যাপসুলেশন হেডারের sender context/options ওভারল্যাপ হচ্ছিল, এবং `encodeSession` options লিখছিল [18:22]-এ যা sender context-এর সাথে ওভারল্যাপ করে | CPF ফিল্ড হেডারের ঠিক পরে সরানো হয়েছে (interface handle@24, timeout@28, item count@30, item id@32, item length@34, CIP@36), এনক্যাপসুলেশন দৈর্ঘ্য 12+len(cipReq); `encodeSession` আর হেডারে লেখে না (প্রোটোকল সংস্করণ 1 পেলোড [24:28]-এ) |
 | protocols/ethernet/profinet/profinet.go:72 | `Decode` সীমা-অতিরিক্ত `blockLen`-এ স্লাইস আউট-অফ-বাউন্ডস panic | `len(data) < 10+blockLen` চেক যোগ করা |
 | protocols/fieldbus/canopen/canopen.go:102 | `Decode`-এর ন্যূনতম দৈর্ঘ্য চেক 4, কিন্তু `unmarshalCAN`-এর জন্য `data[4:8]` প্রয়োজন; 4~7 বাইটের ফ্রেমে panic | ন্যূনতম দৈর্ঘ্য 8 করা (ওয়্যার ফরম্যাট নির্দিষ্ট ৮ বাইট) |
 | protocols/fieldbus/dnp3/dnp3.go:121 | `decodeTPDU`-এ `length<5` (`apduEnd < apduStart`) বা অতিরিক্ত বড় `length` (`apduEnd > len(data)`) হলে স্লাইস আউট-অফ-বাউন্ডস panic | `length < 5 || apduEnd > len(data)` একীভূতভাবে যাচাই করে এরর রিটার্ন করা |
@@ -93,7 +93,7 @@
 ## ৪. অবশিষ্ট ঝুঁকি
 
 1. **কম কভারেজ মডিউল**: profibus (35.7%), lonworks / asinterface / foundationfieldbus / iolink (37.9%) — টেস্ট শুধুমাত্র অল্প কয়েকটি পাথ কভার করে; পরে Decode/Encode ব্রাঞ্চ ও ব্যতিক্রম পাথ যোগ করার পরামর্শ।
-2. **modbus RTU CRC যাচাই হয় না**: `decodeRTU` CRC যাচাই করে না (টেস্ট `TestExtraRTUDecodesCorruptCRC` এই GAP স্পষ্টভাবে ডকুমেন্ট করে এবং বর্তমান অবস্থায়ই পাস হয়)। প্রকৃত ডিভাইসের সাথে ইন্টারঅপারেবিলিটির জন্য যোগ করার পরামর্শ।
+2. **modbus RTU CRC যাচাই করা হয়**: `decodeRTU` এখন CRC যাচাই করে এবং নষ্ট ফ্রেম প্রত্যাখ্যান করে (`TestExtraRTUCRCVerification`)।
 3. **canopen ওয়্যার ফরম্যাট সীমাবদ্ধতা**: `marshalCAN` শুধুমাত্র প্রথম ৪ বাইট ডেটা বহন করে (`TestExtraSDOWritePayloadLostOnWire` ডকুমেন্টেড); SDO দিয়ে মাল্টি-বাইট পেলোড লিখলে ডেটা হারিয়ে যাবে।
 4. **হার্ডওয়্যার নির্ভরতা স্কিপ**: cpci / pci / vme হার্ডওয়্যারবিহীন পরিবেশে `t.Skip` করে (যৌক্তিক)।
 5. **রিপোজিটরিতে অবশিষ্ট টেম্পোরারি ফাইল**: রুটে আনট্র্যাকড `main.go` (প্রোব প্রোগ্রাম, অবিদ্যমান `probe/` মডিউল রেফারেন্স করে), `scripts/`, `docs/*.png` — এই ডেলিভারির অংশ নয়, পরিষ্কার করার পরামর্শ।

@@ -66,7 +66,7 @@
 | protocols/ethernet/modbus/modbus.go:230 | `decodePDU` паникует из-за выхода за границы среза, когда счётчик байтов (`pdu[1]`) превышает фактические данные (вредоносный/повреждённый кадр) | Добавлена проверка границ `2+n > len(pdu)`, возвращается ошибка разбора |
 | protocols/ethernet/opcua/opcua.go:63,74 | `encodeHello` записывает длину сообщения в смещение 8 (слот номера версии протокола), а по спецификации нужно смещение 4 | Заранее запоминать `sizePos` (смещение 4) и записывать длину в правильное место |
 | protocols/ethernet/opcua/opcua.go:82,89 | Поле длины в `encodeOpenSecureChannel` никогда не заполнялось и всегда было равно 0 | В конце заполняется по фактической длине кадра |
-| protocols/ethernet/ethernetip/ethernetip.go:111,117 | `encodeReadTag` выделяет 16+len(cipReq), но запрос CIP записывается в [28:]; лишние 12 байт приводят к тому, что `copy` молча отбрасывает весь запрос CIP; поле длины тоже занижено на 12 | Выделение изменено на 28+len(cipReq), поле length — на 4+len(cipReq) |
+| protocols/ethernet/ethernetip/ethernetip.go:77,94 | `encodeReadTag` писал поля CPF начиная со смещения 12, перезаписывая sender context/options 24-байтового заголовка инкапсуляции, а `encodeSession` писал options в [18:22] поверх sender context | CPF перенесены сразу после заголовка (interface handle@24, timeout@28, item count@30, item id@32, item length@34, CIP@36), длина инкапсуляции 12+len(cipReq); `encodeSession` больше не пишет в заголовок (версия протокола 1 находится в полезной нагрузке [24:28]) |
 | protocols/ethernet/profinet/profinet.go:72 | `Decode` паникует из-за выхода за границы среза при превышении `blockLen` | Добавлена проверка `len(data) < 10+blockLen` |
 | protocols/fieldbus/canopen/canopen.go:102 | Минимальная проверка длины в `Decode` равна 4, но `unmarshalCAN` требует `data[4:8]`; кадры из 4–7 байт паникуют | Минимальная длина изменена на 8 (линейный формат фиксирован — 8 байт) |
 | protocols/fieldbus/dnp3/dnp3.go:121 | `decodeTPDU` паникует из-за выхода за границы среза при `length<5` (`apduEnd < apduStart`) или при чрезмерной `length` (`apduEnd > len(data)`) | Единая проверка `length < 5 || apduEnd > len(data)` с возвратом ошибки |
@@ -93,7 +93,7 @@
 ## 4. Остаточные риски
 
 1. **Модули с низким покрытием**: profibus (35,7 %), lonworks / asinterface / foundationfieldbus / iolink (37,9 %) — тесты покрывают лишь немногие пути; рекомендуется дополнить ветви Decode/Encode и аварийные пути.
-2. **CRC Modbus RTU не проверяется**: `decodeRTU` не проверяет CRC (тест `TestExtraRTUDecodesCorruptCRC` явно документирует этот пробел и проходит как есть). При обмене с реальными устройствами рекомендуется добавить.
+2. **CRC Modbus RTU проверяется**: `decodeRTU` теперь проверяет CRC и отклоняет повреждённые кадры (тест `TestExtraRTUCRCVerification`).
 3. **Ограничение линейного формата canopen**: `marshalCAN` переносит только первые 4 байта данных (документировано в `TestExtraSDOWritePayloadLostOnWire`); при SDO-записи много байтовые нагрузки теряются.
 4. **Пропуск из-за аппаратной зависимости**: cpci / pci / vme выполняют `t.Skip` в среде без аппаратуры (обоснованно).
 5. **Остаточные временные файлы в репозитории**: не отслеживаемый в корне `main.go` (пробная программа, ссылается на несуществующий модуль `probe/`), `scripts/`, `docs/*.png` — не относятся к данной поставке, рекомендуется очистить.

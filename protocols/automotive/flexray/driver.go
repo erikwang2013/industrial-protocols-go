@@ -29,15 +29,18 @@ func ReadyHandler(iface string) (pipeline.Handler, error) {
 	return pipeline.Chain(
 		pipeline.Timeout(5 * time.Second),
 	)(func(ctx context.Context, req *kernel.Request) (*kernel.Response, error) {
-		raw, _ := c.Encode(req)
+		raw, err := c.Encode(req)
+		if err != nil {
+			return nil, err
+		}
 		if _, err := tr.Write(raw); err != nil {
-		return nil, err
-	}
+			return nil, err
+		}
 		buf := make([]byte, 64)
 		n, err := tr.Read(buf)
-	if err != nil {
-		return nil, err
-	}
+		if err != nil {
+			return nil, err
+		}
 		return c.Decode(buf[:n])
 	}), nil
 }
