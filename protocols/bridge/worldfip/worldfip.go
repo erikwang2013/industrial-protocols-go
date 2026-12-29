@@ -5,14 +5,16 @@ package worldfip
 import (
 	"encoding/binary"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 )
 
 const (
-	worldFIPMagic    = 0x57F1
-	worldFIPProduce  = 0x01
-	worldFIPConsume  = 0x02
+	worldFIPMagic   = 0x57F1
+	worldFIPProduce = 0x01
+	worldFIPConsume = 0x02
 )
 
 // WorldFIPProtocol implements the kernel.Protocol interface for WorldFIP
@@ -43,11 +45,23 @@ func (c *worldfipCodec) Encode(req *kernel.Request) ([]byte, error) {
 		op = worldFIPProduce
 	}
 
+	if len(req.Data) > 0xFFFF {
+		return nil, fmt.Errorf("worldfip: payload too long (%d bytes)", len(req.Data))
+	}
+
 	tag := uint16(0)
 	if req.Address != "" {
-		tag = uint16(len(req.Address))
+		var err error
+		tag, err = parseTag(req.Address)
+		if err != nil {
+			return nil, err
+		}
 	}
-	if v, ok := req.Metadata["tag"].(float64); ok {
+	if raw, ok := req.Metadata["tag"]; ok {
+		v, ok := kernel.ToUint(raw)
+		if !ok || v > 0xFFFF {
+			return nil, fmt.Errorf("worldfip: invalid tag metadata %v", raw)
+		}
 		tag = uint16(v)
 	}
 
@@ -58,7 +72,7 @@ func (c *worldfipCodec) Encode(req *kernel.Request) ([]byte, error) {
 	binary.BigEndian.PutUint16(hdr[5:7], uint16(len(req.Data)))
 
 	frame := append(hdr, req.Data...)
-	crc := xorCRC16(frame)
+	crc := kernel.CRC16Modbus(frame)
 	crcEnd := make([]byte, 2)
 	binary.BigEndian.PutUint16(crcEnd, crc)
 	frame = append(frame, crcEnd...)
@@ -87,7 +101,7 @@ func (c *worldfipCodec) Decode(data []byte) (*kernel.Response, error) {
 	payload := data[7:payloadEnd]
 
 	expectedCRC := binary.BigEndian.Uint16(data[payloadEnd : payloadEnd+2])
-	computedCRC := xorCRC16(data[:payloadEnd])
+	computedCRC := kernel.CRC16Modbus(data[:payloadEnd])
 	if expectedCRC != computedCRC {
 		return nil, fmt.Errorf("worldfip: CRC mismatch")
 	}
@@ -95,23 +109,20 @@ func (c *worldfipCodec) Decode(data []byte) (*kernel.Response, error) {
 	return &kernel.Response{
 		Data: payload,
 		Metadata: map[string]any{
-			"tag":      int(tag),
+			"tag":       int(tag),
 			"operation": int(op),
 		},
 	}, nil
 }
 
-func xorCRC16(data []byte) uint16 {
-	var crc uint16 = 0xFFFF
-	for _, b := range data {
-		crc ^= uint16(b)
-		for i := 0; i < 8; i++ {
-			if crc&0x0001 != 0 {
-				crc = (crc >> 1) ^ 0xA001
-			} else {
-				crc >>= 1
-			}
-		}
+func parseTag(addr string) (uint16, error) {
+	s, base := addr, 10
+	if strings.HasPrefix(addr, "0x") || strings.HasPrefix(addr, "0X") {
+		s, base = addr[2:], 16
 	}
-	return crc
+	v, err := strconv.ParseUint(s, base, 16)
+	if err != nil {
+		return 0, fmt.Errorf("worldfip: invalid address %q: %w", addr, err)
+	}
+	return uint16(v), nil
 }

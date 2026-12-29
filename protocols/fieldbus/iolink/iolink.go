@@ -4,6 +4,7 @@ package iolink
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 )
@@ -28,16 +29,26 @@ func (p *IOLinkProtocol) NewCodec(v string) (kernel.Codec, error) {
 // iolinkCodec encodes/decodes IO-Link ASCII device access commands.
 type iolinkCodec struct{}
 
-// Encode builds an IO-Link text request: <function> <port>/<subindex>\r\n
+// Encode builds an IO-Link text request: <function> <port>/<subindex> [<hex data>]\r\n
 func (c *iolinkCodec) Encode(req *kernel.Request) ([]byte, error) {
+	if err := kernel.ValidateToken(req.Function); err != nil {
+		return nil, err
+	}
+	if err := kernel.ValidateToken(req.Address); err != nil {
+		return nil, err
+	}
 	cmd := fmt.Sprintf("%s %s\r\n", req.Function, req.Address)
 	if len(req.Data) > 0 {
-		cmd = fmt.Sprintf("%s %s %x\r\n", req.Function, req.Address, req.Data)
+		cmd = fmt.Sprintf("%s %s %X\r\n", req.Function, req.Address, req.Data)
 	}
 	return []byte(cmd), nil
 }
 
 // Decode returns the raw gateway response as a kernel.Response.
 func (c *iolinkCodec) Decode(data []byte) (*kernel.Response, error) {
+	line := strings.TrimSpace(string(data))
+	if strings.HasPrefix(line, "ERROR") || strings.HasPrefix(line, "error") {
+		return nil, fmt.Errorf("iolink: gateway error: %s", line)
+	}
 	return &kernel.Response{Data: data}, nil
 }

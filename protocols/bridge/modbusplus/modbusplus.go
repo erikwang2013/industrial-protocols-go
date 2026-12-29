@@ -45,8 +45,16 @@ func (c *modbusplusCodec) Encode(req *kernel.Request) ([]byte, error) {
 		cmd = mbpCmdWrite
 	}
 
+	if len(req.Data) > 0xFFFF {
+		return nil, fmt.Errorf("modbusplus: payload too long (%d bytes)", len(req.Data))
+	}
+
 	dest := byte(1)
-	if v, ok := req.Metadata["dest"].(float64); ok {
+	if raw, ok := req.Metadata["dest"]; ok {
+		v, ok := kernel.ToUint(raw)
+		if !ok || v > 0xFF {
+			return nil, fmt.Errorf("modbusplus: invalid dest metadata %v", raw)
+		}
 		dest = byte(v)
 	}
 
@@ -57,7 +65,7 @@ func (c *modbusplusCodec) Encode(req *kernel.Request) ([]byte, error) {
 	binary.BigEndian.PutUint16(hdr[4:6], uint16(len(req.Data)))
 
 	frame := append(hdr, req.Data...)
-	crc := modbusCRC16(frame)
+	crc := kernel.CRC16Modbus(frame)
 	crcEnd := make([]byte, 2)
 	binary.LittleEndian.PutUint16(crcEnd, crc)
 	frame = append(frame, crcEnd...)
@@ -86,7 +94,7 @@ func (c *modbusplusCodec) Decode(data []byte) (*kernel.Response, error) {
 	payload := data[6:payloadEnd]
 
 	expectedCRC := binary.LittleEndian.Uint16(data[payloadEnd : payloadEnd+2])
-	computedCRC := modbusCRC16(data[:payloadEnd])
+	computedCRC := kernel.CRC16Modbus(data[:payloadEnd])
 	if expectedCRC != computedCRC {
 		return nil, fmt.Errorf("modbusplus: CRC mismatch")
 	}
@@ -98,19 +106,4 @@ func (c *modbusplusCodec) Decode(data []byte) (*kernel.Response, error) {
 			"command": int(cmd),
 		},
 	}, nil
-}
-
-func modbusCRC16(data []byte) uint16 {
-	var crc uint16 = 0xFFFF
-	for _, b := range data {
-		crc ^= uint16(b)
-		for i := 0; i < 8; i++ {
-			if crc&0x0001 != 0 {
-				crc = (crc >> 1) ^ 0xA001
-			} else {
-				crc >>= 1
-			}
-		}
-	}
-	return crc
 }

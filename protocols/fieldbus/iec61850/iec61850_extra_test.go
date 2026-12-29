@@ -59,8 +59,8 @@ func TestExtraEncodeReadLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw[0] != 0xA4 || raw[1] != 0x0A || raw[2] != 1 {
-		t.Errorf("header = % X, want A4 0A 01", raw[:3])
+	if raw[0] != 0xA4 || raw[1] != 0x0B || raw[2] != 1 {
+		t.Errorf("header = % X, want A4 0B 01", raw[:3])
 	}
 	// VariableSpec: [0C 08 02 06 8A 04 V A R 1]; the inner length field is
 	// len(encodeVisibleString(name)) = 6 (tag + len + 4 chars).
@@ -76,8 +76,8 @@ func TestExtraEncodeWriteLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// [A5 08 invokeID 02 03 8A 01 'X' 85 01 01]
-	want := []byte{0xA5, 0x08, 1, 0x02, 0x03, 0x8A, 0x01, 'X', 0x85, 0x01, 0x01}
+	// [A5 09 invokeID 02 03 8A 01 'X' 85 01 01]; outer length includes invokeID.
+	want := []byte{0xA5, 0x09, 1, 0x02, 0x03, 0x8A, 0x01, 'X', 0x85, 0x01, 0x01}
 	if !bytes.Equal(raw, want) {
 		t.Errorf("write = % X, want % X", raw, want)
 	}
@@ -85,10 +85,76 @@ func TestExtraEncodeWriteLayout(t *testing.T) {
 
 func TestExtraInvokeIDIncrements(t *testing.T) {
 	c, _ := New().NewCodec("mms")
+	// initiate/conclude must not consume invoke IDs.
+	if _, err := c.Encode(&kernel.Request{Function: "initiate"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Encode(&kernel.Request{Function: "conclude"}); err != nil {
+		t.Fatal(err)
+	}
 	raw1, _ := c.Encode(&kernel.Request{Function: "read", Address: "A"})
-	raw2, _ := c.Encode(&kernel.Request{Function: "read", Address: "B"})
+	raw2, _ := c.Encode(&kernel.Request{Function: "write", Address: "B", Data: []byte{1}})
 	if raw1[2] != 1 || raw2[2] != 2 {
 		t.Errorf("invoke id went %d -> %d, want 1 -> 2", raw1[2], raw2[2])
+	}
+}
+
+func TestExtraLongBERLength(t *testing.T) {
+	// encodeVisibleString with a 130-byte string uses the long form 81 82.
+	long := bytes.Repeat([]byte{'a'}, 130)
+	vs := encodeVisibleString(string(long))
+	if !bytes.Equal(vs[:3], []byte{TagVisibleString, 0x81, 0x82}) || len(vs) != 3+130 {
+		t.Errorf("visible string header = % X, len = %d", vs[:3], len(vs))
+	}
+	// encodeValue with a 130-byte octet string.
+	ev := encodeValue(long)
+	if !bytes.Equal(ev[:3], []byte{TagOctetString, 0x81, 0x82}) || len(ev) != 3+130 {
+		t.Errorf("encodeValue header = % X, len = %d", ev[:3], len(ev))
+	}
+	// decodeValue handles the long form.
+	got, err := decodeValue(ev)
+	if err != nil || !bytes.Equal(got, long) {
+		t.Errorf("decodeValue long octet string: len=%d err=%v", len(got), err)
+	}
+	// Read request with a 130-byte name: invokeID + varSpec.
+	c, _ := New().NewCodec("mms")
+	raw, err := c.Encode(&kernel.Request{Function: "read", Address: string(long)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contentLen, hdrLen, err := readBERLength(raw[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw[0] != 0xA4 || hdrLen != 2 || contentLen != len(raw)-1-hdrLen {
+		t.Errorf("read header = % X, contentLen=%d hdrLen=%d total=%d", raw[:4], contentLen, hdrLen, len(raw))
+	}
+	// readBERLength rejects indefinite, over-wide, and truncated encodings.
+	if _, _, err := readBERLength([]byte{0x80, 0x00}); err == nil {
+		t.Error("expected error for indefinite length")
+	}
+	if _, _, err := readBERLength([]byte{0x85, 1, 2, 3, 4, 5}); err == nil {
+		t.Error("expected error for 5-byte length")
+	}
+	if _, _, err := readBERLength([]byte{0x82, 0x01}); err == nil {
+		t.Error("expected error for truncated length")
+	}
+	if _, _, err := readBERLength(nil); err == nil {
+		t.Error("expected error for missing length")
+	}
+}
+
+func TestExtraDecodeFloatLengthValidation(t *testing.T) {
+	if _, err := decodeValue([]byte{TagFloat, 3, 1, 2, 3}); err == nil {
+		t.Error("expected error for 3-byte float")
+	}
+	if _, err := decodeValue([]byte{TagFloat, 4, 0x3F, 0x80, 0x00}); err == nil {
+		t.Error("expected error for truncated float")
+	}
+	// Read response with BER length longer than frame.
+	c, _ := New().NewCodec("mms")
+	if _, err := c.Decode([]byte{0xA4, 0x05, TagInteger, 1, 42}); err == nil {
+		t.Error("expected error for truncated read response")
 	}
 }
 

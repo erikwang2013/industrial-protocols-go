@@ -1,4 +1,5 @@
-vendor/
+/vendor/
+examples/modbus_basic/modbus_basic
 .phpunit.result.cache
 .env
 *.log

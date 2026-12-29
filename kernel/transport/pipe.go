@@ -3,8 +3,11 @@
 package transport
 
 import (
+	"errors"
 	"io"
+	"reflect"
 	"sync"
+	"time"
 )
 
 // PipeTransport wraps io.ReadCloser and io.WriteCloser as a Transport.
@@ -50,8 +53,38 @@ func (t *PipeTransport) Close() error {
 	}
 	t.closed = true
 	t.mu.Unlock()
-	t.r.Close()
-	_ = t.w.Close()
+	err := t.r.Close()
+	if !sameCloser(t.r, t.w) {
+		err = errors.Join(err, t.w.Close())
+	}
+	return err
+}
+
+// sameCloser reports whether a and b refer to the same underlying object, so
+// a serial port or *os.File passed as both reader and writer is closed once.
+func sameCloser(a, b io.Closer) bool {
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	if !va.IsValid() || !vb.IsValid() || va.Type() != vb.Type() {
+		return false
+	}
+	switch va.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return va.Pointer() == vb.Pointer()
+	}
+	if va.Type().Comparable() {
+		return a == b
+	}
+	return false
+}
+
+// SetDeadline forwards the deadline to the underlying reader/writer when supported.
+func (t *PipeTransport) SetDeadline(deadline time.Time) error {
+	if ds, ok := t.r.(DeadlineSetter); ok {
+		return ds.SetDeadline(deadline)
+	}
+	if ds, ok := t.w.(DeadlineSetter); ok {
+		return ds.SetDeadline(deadline)
+	}
 	return nil
 }
 

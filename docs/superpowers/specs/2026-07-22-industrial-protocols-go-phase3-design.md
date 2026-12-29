@@ -75,12 +75,12 @@ protocols/<category>/<name>/
 ### driver.go 统一模式
 
 ```go
-func ReadyHandler(driver func() (bridge.Bridge, kernel.Codec, error)) (pipeline.Handler, error) {
+func ReadyHandler(driver func() (bridge.Bridge, kernel.Codec, error)) (pipeline.Handler, func() error, error) {
     b, codec, err := driver()
-    if err != nil { return nil, err }
-    if err := b.Start(); err != nil { return nil, err }
+    if err != nil { return nil, nil, err }
+    if err := b.Start(); err != nil { return nil, nil, err }
     tr := b.Transport()
-    return pipeline.Chain(
+    handler := pipeline.Chain(
         pipeline.Timeout(5 * time.Second),
         pipeline.Retry(3, pipeline.LinearBackoff(100*time.Millisecond)),
     )(func(ctx context.Context, req *kernel.Request) (*kernel.Response, error) {
@@ -90,7 +90,9 @@ func ReadyHandler(driver func() (bridge.Bridge, kernel.Codec, error)) (pipeline.
         buf := make([]byte, 4096)
         n, _ := tr.Read(buf)
         return codec.Decode(buf[:n])
-    }), nil
+    })
+    closeFn := func() error { return b.Stop() }
+    return handler, closeFn, nil
 }
 ```
 

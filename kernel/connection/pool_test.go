@@ -64,16 +64,25 @@ func TestConnPoolFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = p.Get()
-	if err == nil {
-		t.Error("expected error when pool is exhausted")
+	got := make(chan net.Conn, 1)
+	go func() {
+		c, err := p.Get()
+		if err == nil {
+			got <- c
+		}
+	}()
+	select {
+	case <-got:
+		t.Fatal("Get should wait while pool is exhausted")
+	case <-time.After(20 * time.Millisecond):
 	}
 	p.Put(c1)
-	c2, err := p.Get()
-	if err != nil {
-		t.Error("should get connection after put")
+	select {
+	case c2 := <-got:
+		p.Put(c2)
+	case <-time.After(time.Second):
+		t.Fatal("waiter should get connection after put")
 	}
-	p.Put(c2)
 }
 
 func TestConnPoolClose(t *testing.T) {
@@ -161,10 +170,16 @@ func TestConnPool_MaxSizeBelowOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Get(); !errors.Is(err, ErrPoolExhausted) {
-		t.Errorf("expected ErrPoolExhausted, got %v", err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.Get()
+		done <- err
+	}()
+	p.Close()
+	if err := <-done; !errors.Is(err, ErrPoolClosed) {
+		t.Errorf("expected ErrPoolClosed for waiter after Close, got %v", err)
 	}
-	p.Put(c1)
+	_ = c1
 }
 
 func TestEagerStrategy_Dial(t *testing.T) {
@@ -191,4 +206,41 @@ func TestPooledStrategy_DialFailure(t *testing.T) {
 	if _, err := s.Dial("tcp", addr, 100*time.Millisecond); err == nil {
 		t.Error("expected dial failure")
 	}
+}
+
+func TestConnPool_IdleTimeoutExpires(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	rec := &idleTrackingConn{Conn: c1, onClose: func() { closed <- struct{}{} }}
+	p := NewConnPool(func() (net.Conn, error) { return rec, nil }, 1, 10*time.Millisecond)
+	defer p.Close()
+
+	c, err := p.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Put(c)
+	time.Sleep(20 * time.Millisecond)
+
+	c3, err := p.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-closed:
+	default:
+		t.Error("expired idle connection should have been closed")
+	}
+	p.Put(c3)
+}
+
+type idleTrackingConn struct {
+	net.Conn
+	onClose func()
+}
+
+func (c *idleTrackingConn) Close() error {
+	c.onClose()
+	return c.Conn.Close()
 }

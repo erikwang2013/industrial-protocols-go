@@ -88,3 +88,30 @@ func TestGatewayBridge_TransportMetadata(t *testing.T) {
 		t.Error("transport should not be alive after Close")
 	}
 }
+
+func TestGatewayBridge_StopMarksTransportDead(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err == nil {
+			defer c.Close()
+			buf := make([]byte, 8)
+			c.Read(buf)
+		}
+	}()
+	b := NewGatewayBridge(ln.Addr().String())
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	tr := b.Transport()
+	if err := b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if tr.Alive() {
+		t.Error("transport must not be alive after bridge Stop")
+	}
+	if err := b.Stop(); err != nil {
+		t.Errorf("second Stop should be nil, got %v", err)
+	}
+}

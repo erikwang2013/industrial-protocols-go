@@ -4,16 +4,33 @@ package worldfip
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"net"
 	"testing"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 )
 
-func TestXorCRC16KnownVector(t *testing.T) {
+func TestCRC16KnownVector(t *testing.T) {
 	// Same CRC-16/ARC family as Modbus; check value for "123456789" is 0x4B37.
-	if got := xorCRC16([]byte("123456789")); got != 0x4B37 {
-		t.Errorf("xorCRC16(\"123456789\") = 0x%04X, want 0x4B37", got)
+	if got := kernel.CRC16Modbus([]byte("123456789")); got != 0x4B37 {
+		t.Errorf("CRC16Modbus(\"123456789\") = 0x%04X, want 0x4B37", got)
+	}
+}
+
+func TestEncodeDistinctAddresses(t *testing.T) {
+	c, _ := New().NewCodec("gateway")
+	a, err := c.Encode(&kernel.Request{Function: "read", Address: "0x1234"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := c.Encode(&kernel.Request{Function: "read", Address: "0x1235"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binary.BigEndian.Uint16(a[3:5]) == binary.BigEndian.Uint16(b[3:5]) {
+		t.Error("distinct addresses produced the same tag")
 	}
 }
 
@@ -97,5 +114,63 @@ func TestDecodeTooShort(t *testing.T) {
 	c, _ := New().NewCodec("gateway")
 	if _, err := c.Decode([]byte{0x57, 0xF1}); err == nil {
 		t.Fatal("expected error for short frame")
+	}
+}
+
+func TestExtraReadyHandler(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buf := make([]byte, 4096)
+		n, err := conn.Read(buf)
+		if err != nil {
+			return
+		}
+		_, _ = conn.Write(buf[:n])
+	}()
+
+	h, closeFn, err := ReadyHandler(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h == nil || closeFn == nil {
+		t.Fatal("ReadyHandler returned nil handler or closeFn")
+	}
+	resp, err := h(context.Background(), &kernel.Request{Function: "write", Data: []byte{0x01, 0x02}})
+	if err != nil {
+		t.Fatalf("handler call failed: %v", err)
+	}
+	if !bytes.Equal(resp.Data, []byte{0x01, 0x02}) {
+		t.Errorf("data = % X, want 01 02", resp.Data)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := h(ctx, &kernel.Request{Function: "read"}); err == nil {
+		t.Error("expected error for canceled context")
+	}
+	if err := closeFn(); err != nil {
+		t.Errorf("first close: %v", err)
+	}
+	if err := closeFn(); err != nil {
+		t.Errorf("second close: %v", err)
+	}
+}
+
+func TestExtraReadyHandlerBadAddress(t *testing.T) {
+	h, closeFn, err := ReadyHandler("bad-address")
+	if err == nil {
+		t.Error("expected dial error for invalid address")
+	}
+	if h != nil || closeFn != nil {
+		t.Error("expected nil handler and closeFn on start failure")
 	}
 }

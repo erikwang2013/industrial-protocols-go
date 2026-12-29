@@ -25,6 +25,9 @@ func (p *LinProtocol) NewCodec(v string) (kernel.Codec, error) {
 type linCodec struct{}
 
 func (c *linCodec) Encode(req *kernel.Request) ([]byte, error) {
+	if len(req.Data) > 8 {
+		return nil, fmt.Errorf("lin: payload too long (%d bytes, max 8)", len(req.Data))
+	}
 	id := byte(0)
 	if v, ok := req.Metadata["id"].(byte); ok {
 		id = v
@@ -60,9 +63,8 @@ func (c *linCodec) Decode(data []byte) (*kernel.Response, error) {
 		return nil, fmt.Errorf("lin: frame too short (%d bytes)", len(data))
 	}
 
-	// Skip sync byte (0x55)
 	if data[0] != 0x55 {
-		return &kernel.Response{Metadata: map[string]any{"sync_error": true}}, nil
+		return nil, fmt.Errorf("lin: invalid sync byte 0x%02X (want 0x55)", data[0])
 	}
 
 	pid := data[1]
@@ -102,7 +104,9 @@ func calcClassicChecksum(data []byte) byte {
 	for _, b := range data {
 		sum += uint16(b)
 	}
-	sum = (sum & 0xFF) + (sum >> 8)
+	for sum>>8 != 0 {
+		sum = (sum & 0xFF) + (sum >> 8)
+	}
 	return ^byte(sum)
 }
 
@@ -111,6 +115,8 @@ func calcEnhancedChecksum(pid byte, data []byte) byte {
 	for _, b := range data {
 		sum += uint16(b)
 	}
-	sum = (sum & 0xFF) + (sum >> 8)
+	for sum>>8 != 0 {
+		sum = (sum & 0xFF) + (sum >> 8)
+	}
 	return ^byte(sum)
 }

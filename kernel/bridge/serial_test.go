@@ -126,3 +126,30 @@ func TestSerialBridge_StopClosesPort(t *testing.T) {
 		t.Error("port should have been closed by Stop")
 	}
 }
+
+func TestSerialBridge_StartRequiresPort(t *testing.T) {
+	b := NewSerialBridge("/dev/ttyS9", 9600)
+	if err := b.Start(); err == nil {
+		t.Error("expected error when port is not set")
+	}
+}
+
+func TestSerialBridge_StopIsIdempotent(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	b := NewSerialBridge("/dev/ttyS8", 9600)
+	b.SetPort(c1)
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	tr := b.Transport()
+	if err := b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if tr != nil && tr.Alive() {
+		t.Error("transport should not be alive after Stop")
+	}
+	if err := b.Stop(); err != nil {
+		t.Errorf("second Stop should be nil, got %v", err)
+	}
+}

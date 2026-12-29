@@ -46,6 +46,8 @@ func TestEncodeDecodeRoundtrip(t *testing.T) {
 		t.Error("expected version 1")
 	}
 
+	// Flip msgType to response for decoding.
+	data[1] = 1
 	resp, err := c.Decode(data)
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +67,7 @@ func TestEncodeDecodeCommand3(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data[1] = 1 // response
 
 	resp, err := c.Decode(data)
 	if err != nil {
@@ -88,6 +91,7 @@ func TestLengthMismatch(t *testing.T) {
 	// Header says length 100 but only 10 bytes provided
 	data := make([]byte, 8+10)
 	data[0] = 1
+	data[1] = 1 // response
 	data[6] = 0
 	data[7] = 100
 	_, err := c.Decode(data)

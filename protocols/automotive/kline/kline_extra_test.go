@@ -63,6 +63,21 @@ func TestEncodeDefaultTargetSource(t *testing.T) {
 	}
 }
 
+func TestEncodeMetadataToUint(t *testing.T) {
+	c, _ := New().NewCodec("serial")
+	data, err := c.Encode(&kernel.Request{
+		Function: "current_data",
+		Data:     []byte{0x0C},
+		Metadata: map[string]any{"target": 0x10, "source": 0xF1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data[1] != 0x10 || data[2] != 0xF1 {
+		t.Errorf("target/source = %02X/%02X, want 10/F1", data[1], data[2])
+	}
+}
+
 func TestEncodeUnknownFunctionDefaultsToCurrentData(t *testing.T) {
 	c, _ := New().NewCodec("serial")
 	data, err := c.Encode(&kernel.Request{Function: "bogus"})

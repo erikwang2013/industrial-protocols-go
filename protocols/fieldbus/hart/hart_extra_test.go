@@ -114,3 +114,52 @@ func TestExtraDecodeChecksumMismatch(t *testing.T) {
 		t.Fatal("expected error for checksum mismatch")
 	}
 }
+
+func TestExtraPollingAddrToUint(t *testing.T) {
+	c, _ := New().NewCodec("fsk")
+	raw, err := c.Encode(&kernel.Request{
+		Function: "read_unique_id",
+		Metadata: map[string]any{"polling_addr": float64(5)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw[6] != 0x85 {
+		t.Errorf("addr = 0x%02X, want 0x85", raw[6])
+	}
+	if _, err := c.Encode(&kernel.Request{
+		Function: "read_unique_id",
+		Metadata: map[string]any{"polling_addr": byte(0x40)},
+	}); err == nil {
+		t.Error("expected error for polling_addr > 0x3F")
+	}
+	if _, err := c.Encode(&kernel.Request{
+		Function: "read_unique_id",
+		Metadata: map[string]any{"polling_addr": "bad"},
+	}); err == nil {
+		t.Error("expected error for non-numeric polling_addr")
+	}
+}
+
+func TestExtraDecodePreambleValidation(t *testing.T) {
+	c, _ := New().NewCodec("fsk")
+	// All 0xFF: no delimiter.
+	allFF := make([]byte, 12)
+	for i := range allFF {
+		allFF[i] = 0xFF
+	}
+	if _, err := c.Decode(allFF); err == nil {
+		t.Error("expected error for frame with no delimiter")
+	}
+	// No preamble at all.
+	noPreamble := []byte{0x06, 0x80, 0x03, 0x01, 0x05, 0x81}
+	if _, err := c.Decode(noPreamble); err == nil {
+		t.Error("expected error for missing preamble")
+	}
+	// Trailing bytes after the checksum must be rejected.
+	base := []byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x06, 0x80, 0x03, 0x01, 0x05, 0x81}
+	trailing := append(append([]byte(nil), base...), 0x00)
+	if _, err := c.Decode(trailing); err == nil {
+		t.Error("expected error for trailing bytes after checksum")
+	}
+}

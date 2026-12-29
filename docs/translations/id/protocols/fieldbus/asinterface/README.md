@@ -20,5 +20,9 @@ Protokol AS-Interface (ASi) melalui jembatan gateway TCP.
 
 ```go
 driver, codec, err := asinterface.NewGatewayDriver("192.168.0.30:2003")
-handler, err := asinterface.ReadyHandler("192.168.0.30:2003")
+handler, closeFn, err := asinterface.ReadyHandler("192.168.0.30:2003")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

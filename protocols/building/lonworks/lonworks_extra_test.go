@@ -18,7 +18,7 @@ func TestEncodeWithData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "nv_write nvoTemp abcd\r\n"
+	want := "nv_write nvoTemp ABCD\r\n"
 	if string(raw) != want {
 		t.Errorf("Encode = %q, want %q", raw, want)
 	}
@@ -45,5 +45,22 @@ func TestDecodePassthrough(t *testing.T) {
 	}
 	if string(resp.Data) != string(in) {
 		t.Errorf("data = %q, want %q", resp.Data, in)
+	}
+}
+
+func TestEncodeRejectsTokenInjection(t *testing.T) {
+	c, _ := New().NewCodec("gateway")
+	if _, err := c.Encode(&kernel.Request{Function: "nv_read", Address: "nvi\r\nnv_write x 00"}); err == nil {
+		t.Error("expected error for invalid address token")
+	}
+	if _, err := c.Encode(&kernel.Request{Function: "nv_read\r\n", Address: "nvi"}); err == nil {
+		t.Error("expected error for invalid function token")
+	}
+}
+
+func TestDecodeErrorLine(t *testing.T) {
+	c, _ := New().NewCodec("gateway")
+	if _, err := c.Decode([]byte("error: node offline")); err == nil {
+		t.Error("expected error for error line")
 	}
 }

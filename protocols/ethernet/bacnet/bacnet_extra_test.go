@@ -16,7 +16,7 @@ func TestEncodeWhoIsExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []byte{0x82, 0x0B, 0x00, 0x04, 0x01, 0x00, 0x10, 0x08}
+	want := []byte{0x81, 0x0C, 0x00, 0x08, 0x01, 0x00, 0x10, 0x08}
 	if !bytes.Equal(raw, want) {
 		t.Errorf("who_is = % X, want % X", raw, want)
 	}
@@ -28,8 +28,8 @@ func TestEncodeUnknownFunctionDefaultsWhoIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw[0] != BVLCTypeOrigBroadcast {
-		t.Errorf("bvlc type = 0x%02X, want broadcast", raw[0])
+	if raw[0] != BVLCType || raw[1] != BVLCFunctionBroadcast {
+		t.Errorf("bvlc header = 0x%02X/0x%02X, want 0x81/0x0C", raw[0], raw[1])
 	}
 }
 
@@ -49,11 +49,11 @@ func TestEncodeReadPropertyExact(t *testing.T) {
 	if len(raw) != 18 {
 		t.Fatalf("len = %d, want 18", len(raw))
 	}
-	if raw[0] != BVLCTypeOrigUnicast {
-		t.Errorf("bvlc type = 0x%02X, want unicast", raw[0])
+	if raw[0] != BVLCType || raw[1] != BVLCFunctionUnicast {
+		t.Errorf("bvlc header = 0x%02X/0x%02X, want 0x81/0x0B", raw[0], raw[1])
 	}
-	if binary.BigEndian.Uint16(raw[2:4]) != 14 {
-		t.Errorf("bvlc length = %d, want 14", binary.BigEndian.Uint16(raw[2:4]))
+	if binary.BigEndian.Uint16(raw[2:4]) != 18 {
+		t.Errorf("bvlc length = %d, want 18", binary.BigEndian.Uint16(raw[2:4]))
 	}
 	if raw[6] != APDUTypeConfirmedReq || raw[9] != ServiceReadProperty {
 		t.Errorf("apdu = %02X/%02X, want 0x00/0x0C", raw[6], raw[9])
@@ -106,7 +106,7 @@ func TestDecodeMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Metadata["bvlc_type"] != byte(0x82) {
+	if resp.Metadata["bvlc_type"] != byte(0x81) {
 		t.Errorf("bvlc_type = %v", resp.Metadata["bvlc_type"])
 	}
 	if resp.Metadata["apdu_type"] != 1 {
@@ -119,8 +119,52 @@ func TestDecodeMetadata(t *testing.T) {
 
 func TestDecodeShortNPDU(t *testing.T) {
 	c, _ := New().NewCodec("ip")
-	// BVLC says 4 bytes of NPDU+APDU but only 1 byte follows.
-	if _, err := c.Decode([]byte{0x82, 0x0B, 0x00, 0x04, 0x01}); err == nil {
+	// BVLC length 5 covers only 1 NPDU byte.
+	if _, err := c.Decode([]byte{0x81, 0x0B, 0x00, 0x05, 0x01, 0x00}); err == nil {
 		t.Fatal("expected error for short NPDU")
+	}
+}
+
+func TestExtraReadPropertyMetadataFloat64(t *testing.T) {
+	c, _ := New().NewCodec("ip")
+	raw, err := c.Encode(&kernel.Request{
+		Function: "read_property",
+		Metadata: map[string]any{
+			"object_type":     float64(3),
+			"object_instance": float64(7),
+			"property_id":     float64(85),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	objID := binary.BigEndian.Uint32(raw[10:14])
+	if want := uint32(3)<<22 | 7; objID != want {
+		t.Errorf("object id = 0x%08X, want 0x%08X", objID, want)
+	}
+	if _, err := c.Encode(&kernel.Request{
+		Function: "read_property",
+		Metadata: map[string]any{"object_type": float64(1024)},
+	}); err == nil {
+		t.Error("expected error for out-of-range object_type")
+	}
+}
+
+func TestExtraDecodeRoutedNPDU(t *testing.T) {
+	c, _ := New().NewCodec("ip")
+	// NPDU control 0x30 = destination + source specifier.
+	// DNET(2)=0x0001 DLEN=1 DADR=0x05 hop=1, SNET(2)=0x0002 SLEN=1 SADR=0x09, APDU 0x10 0x00
+	npdu := []byte{0x01, 0x30, 0x00, 0x01, 0x01, 0x05, 0x01, 0x00, 0x02, 0x01, 0x09, 0x10, 0x00}
+	frame := make([]byte, 4+len(npdu))
+	frame[0] = BVLCType
+	frame[1] = BVLCFunctionUnicast
+	binary.BigEndian.PutUint16(frame[2:4], uint16(len(frame)))
+	copy(frame[4:], npdu)
+	resp, err := c.Decode(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Metadata["service"] != 0 || resp.Metadata["apdu_type"] != 1 {
+		t.Errorf("metadata = %v, want service 0 apdu_type 1", resp.Metadata)
 	}
 }

@@ -47,6 +47,7 @@ func TestExtraEncodeCommand3(t *testing.T) {
 func TestExtraDecodeRoundTrip(t *testing.T) {
 	c, _ := New().NewCodec("tcp")
 	raw, _ := c.Encode(&kernel.Request{Function: "read_unique_id"})
+	raw[1] = 1 // response
 	resp, err := c.Decode(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +57,58 @@ func TestExtraDecodeRoundTrip(t *testing.T) {
 	}
 	if resp.Metadata["long_frame"] != false {
 		t.Errorf("long_frame = %v, want false", resp.Metadata["long_frame"])
+	}
+	if resp.Metadata["msg_id"] != uint16(1) || resp.Metadata["seq"] != uint16(1) {
+		t.Errorf("msg_id/seq = %v/%v, want 1/1", resp.Metadata["msg_id"], resp.Metadata["seq"])
+	}
+	if resp.Metadata["version"] != 1 || resp.Metadata["msg_type"] != 1 {
+		t.Errorf("version/msg_type = %v/%v, want 1/1", resp.Metadata["version"], resp.Metadata["msg_type"])
+	}
+}
+
+func TestExtraMsgIDSeqIncrement(t *testing.T) {
+	c, _ := New().NewCodec("tcp")
+	raw1, err := c.Encode(&kernel.Request{Function: "read_unique_id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw2, err := c.Encode(&kernel.Request{Function: "read_unique_id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := binary.BigEndian.Uint16(raw1[2:4]); id != 1 {
+		t.Errorf("msgID1 = %d, want 1", id)
+	}
+	if seq := binary.BigEndian.Uint16(raw1[4:6]); seq != 1 {
+		t.Errorf("seq1 = %d, want 1", seq)
+	}
+	if id := binary.BigEndian.Uint16(raw2[2:4]); id != 2 {
+		t.Errorf("msgID2 = %d, want 2", id)
+	}
+	if seq := binary.BigEndian.Uint16(raw2[4:6]); seq != 2 {
+		t.Errorf("seq2 = %d, want 2", seq)
+	}
+}
+
+func TestExtraDecodeRejectsRequestAndBadVersion(t *testing.T) {
+	c, _ := New().NewCodec("tcp")
+	raw, _ := c.Encode(&kernel.Request{Function: "read_unique_id"})
+	// msgType 0 (request) is not a response.
+	if _, err := c.Decode(raw); err == nil {
+		t.Error("expected error for request message type")
+	}
+	// Bad version.
+	bad := append([]byte(nil), raw...)
+	bad[0] = 2
+	bad[1] = 1
+	if _, err := c.Decode(bad); err == nil {
+		t.Error("expected error for unsupported version")
+	}
+	// Bad msgType value.
+	bad = append([]byte(nil), raw...)
+	bad[1] = 3
+	if _, err := c.Decode(bad); err == nil {
+		t.Error("expected error for unexpected message type")
 	}
 }
 

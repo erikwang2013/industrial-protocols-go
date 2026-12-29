@@ -2,7 +2,7 @@
 
 # Industrial Protocols Go
 
-Go 语言工业网络通信协议集 —— 分层 + 中间件架构，覆盖 40 种工业协议，14 个纯软实现 + 26 个硬件 SDK（全部带驱动）。
+Go 语言工业网络通信协议集 —— 分层 + 中间件架构，包含 40 个协议模块。各协议实现深度不同：19 个按协议字段编解码（覆盖下表功能子集，不代表完整协议一致性）、5 个自定义网关二进制帧、13 个文本/CLI 透传、3 个原始读写透传，详见下方协议支持状态。
 
 > 参考 PHP 实现: [github.com/erikwang2013/industrial-protocols](https://github.com/erikwang2013/industrial-protocols)
 
@@ -22,12 +22,12 @@ Go 语言工业网络通信协议集 —— 分层 + 中间件架构，覆盖 40
 │  Kernel                                           │
 │  ConnectionManager · ConfigRepository              │
 │  GatewayEngine · Bridge · Vendor · Event          │
-│  Metrics · Security (TLS)                         │
+│  Metrics (noop only) · Security (TLS)             │
 ├──────────────────────────────────────────────────┤
 │  Codec (Encode/Decode)           Transport        │
 │  每协议独立模块                    (TCP/UDP/Serial)  │
 │                                                │
-│  14 Pure-Soft   +   26 Hardware SDKs (with drivers)│
+│  40 个协议模块（实现状态见下方）                   │
 └──────────────────────────────────────────────────┘
 ```
 
@@ -56,87 +56,94 @@ Go 语言工业网络通信协议集 —— 分层 + 中间件架构，覆盖 40
 | Bridge | `kernel/bridge/` | 外部进程桥接（stdin/stdout 通信） |
 | Vendor | `kernel/vendor/` | 厂商参数预设（Siemens S7, Rockwell AB 等） |
 | Event | `kernel/event/` | channel-based 事件总线 |
-| Metrics | `kernel/metrics/` | 指标采集接口（Prometheus + noop） |
+| Metrics | `kernel/metrics/` | 指标采集接口 `Recorder`，仅内置 `NoopRecorder` 空实现（不含 Prometheus 等后端） |
 | Security | `kernel/security/` | TLS 传输层安全包装 |
 
 ---
 
 ## 协议支持
 
-### 工业以太网（5/5 已完成）
+实现状态说明：
 
-| 协议 | 传输 | 端口 | 功能 |
+- **codec**：按协议字段实现编解码，但仅覆盖下表列出的功能子集，不代表完整协议栈或通过一致性认证。
+- **gateway-frame**：自定义网关二进制帧封装，不是标准协议帧，需要配套网关/适配器解析。
+- **text-passthrough**：文本/CLI 命令或地址类透传，依赖外部命令行工具、网关或驱动，不解析真实协议帧。
+- **raw-passthrough**：系统总线/配置空间原始字节读写。
+
+### 工业以太网（5）
+
+| 协议 | 状态 | 传输 | 端口 | 功能 |
+|------|------|------|------|------|
+| **Modbus** | codec | TCP, RTU | 502 | FC 01/02/03/04/05/06/16, CRC16, MBAP |
+| **BACnet** | codec | UDP | 47808 | Who-Is/I-Am 设备发现, ReadProperty（基础帧子集） |
+| **EtherNet/IP** | codec | TCP | 44818 | ENIP RegisterSession + CIP Read Tag（基础子集） |
+| **OPC UA** | codec | TCP | 4840 | Binary HEL + OpenSecureChannel 基础帧（decode 返回元数据/原始字节，非完整 OPC UA 栈） |
+| **PROFINET** | codec | UDP | 34964 | DCP Identify/Set + Record Data Read/Write（基础子集） |
+
+### 现场总线（11）
+
+| 协议 | 状态 | 传输 | 端口 | 功能 |
+|------|------|------|------|------|
+| **HART** | codec | Serial FSK | — | 短帧/长帧, Command 0/3, XOR 校验 |
+| **CC-Link** | codec | RS-485 | — | 主从轮询, CRC-16/XMODEM |
+| **DNP3** | codec | TCP, Serial | 20000 | 传输层分段/重组, Class 0 轮询, CRC-16/DNP |
+| **IEC 61850** | codec | TCP | 102 | MMS Initiate/Conclude, Read/Write, BER-TLV（MMS 子集） |
+| **PROFIBUS** | text-passthrough | Gateway | 2000 | ASCII 命令（`<function> <address>\r\n`）经 GatewayBridge 透传；需 CP 5611/外部网关 |
+| **CANopen** | codec | CAN, Gateway | — | SDO 读/写, NMT 启停/复位, Heartbeat |
+| **DeviceNet** | codec | CAN, Gateway | — | Explicit Messaging, Poll, I/O 连接 |
+| **Foundation Fieldbus** | text-passthrough | Gateway | 2002 | ASCII/hex 命令透传；需 FF H1 接口卡或网关 |
+| **AS-Interface** | text-passthrough | Serial/Gateway | — | ASCII/hex 命令透传；需 ASi 网关 |
+| **IO-Link** | text-passthrough | Serial/Gateway | — | ASCII/hex 命令透传；需 IO-Link Master |
+| **CC-Link IE** | gateway-frame | Gateway | 2005 | 自定义二进制帧（magic `0xCC1E` + CRC16）；非标准 CC-Link IE 帧，需网关 |
+
+### IoT / 消息（2）
+
+| 协议 | 状态 | 传输 | 端口 | 功能 |
+|------|------|------|------|------|
+| **MQTT** | codec | TCP | 1883 | 3.1.1 CONNECT/PUBLISH/SUBSCRIBE/PING 子集；`ws` 仅作为变体名接受，未实现 WebSocket 传输 |
+| **HART-IP** | codec | TCP, UDP | 5094 | HART over TCP, 复用 HART 编解码 |
+
+### 汽车总线（5）
+
+| 协议 | 状态 | 传输 | 波特率 | 功能 |
+|------|------|------|--------|------|
+| **LIN** | codec | UART | — | 主从帧, PID 校验, Classic/Enhanced Checksum |
+| **K-Line** | codec | Serial | 10400 | ISO 9141/14230, 5-baud Fast Init, OBD-II SID 01/03/09 |
+| **FlexRay** | codec | CAN, Serial | — | Slot/Frame 编解码, CRC-16/XMODEM, SocketCAN + SerialBridge |
+| **SAE J1850** | codec | CAN | — | PWM/VPW 编解码, Mode 01/03/0A, CRC-8 |
+| **MOST** | text-passthrough | Serial | — | AT 命令（AT+READ/WRITE/STATUS）经串口/光纤适配器透传；不解析 MOST 帧 |
+
+### 楼宇 / 照明（2）
+
+| 协议 | 状态 | 传输 | 功能 |
 |------|------|------|------|
-| **Modbus** | TCP, RTU | 502 | FC 01/02/03/04/05/06/16, CRC16, MBAP |
-| **BACnet** | UDP | 47808 | Who-Is/I-Am 设备发现, ReadProperty |
-| **EtherNet/IP** | TCP | 44818 | ENIP RegisterSession + CIP Read Tag |
-| **OPC UA** | TCP | 4840 | Binary HEL + OpenSecureChannel |
-| **PROFINET** | UDP | 34964 | DCP Identify/Set + Record Data Read/Write |
+| **DALI** | codec | Serial | 16-bit 前向帧, 8-bit 后向帧, 标准命令 (Off/Max/Dim) |
+| **LonWorks** | text-passthrough | Gateway | ASCII/hex 网络变量命令透传；需 Neuron 芯片或网关 |
 
-### 现场总线（11/11 — 4 纯软 + 7 硬件 SDK）
+### 硬件桥接（12）
 
-| 协议 | 传输 | 端口 | 功能 |
+| 协议 | 状态 | 桥接方式 | 功能 |
+|------|------|----------|------|
+| **EtherCAT** | text-passthrough | CmdBridge | ethercat CLI 子命令 Upload/Download/Slaves（文本命令透传，非 CoE 帧解析） |
+| **POWERLINK** | text-passthrough | CmdBridge | Read/Write/Status 子命令；文本/CLI 透传 |
+| **SERCOS III** | text-passthrough | CmdBridge | Read/Write/Phase 子命令；文本/CLI 透传 |
+| **SERCOS I/II** | text-passthrough | CmdBridge | Read/Write/Status；文本/CLI 透传 |
+| **ControlNet** | text-passthrough | CmdBridge | Read/Write/Status；文本/CLI 透传 |
+| **Interbus** | gateway-frame | GatewayBridge | 自定义网关二进制帧（非标准 Interbus 帧） |
+| **WorldFIP** | gateway-frame | GatewayBridge | 自定义二进制帧（magic `0x57F1` + CRC16）；非标准 WorldFIP 帧 |
+| **Lightbus** | gateway-frame | GatewayBridge | 自定义网关二进制帧（非标准 Lightbus 帧） |
+| **Modbus Plus** | gateway-frame | GatewayBridge | 自定义网关二进制帧（非标准 Modbus Plus 帧） |
+| **ISA100.11a** | text-passthrough | CmdBridge | Read/Write/List；文本/CLI 透传 |
+| **WirelessHART** | text-passthrough | CmdBridge | Read/Write/Scan；文本/CLI 透传 |
+| **SAE J1850** | codec | Serial | `variants=["serial"]`；serial 变体输出自定义 16 字节 can_frame 兼容格式，非标准 J1850 串口字节流；支持 diag_request/diag_response/mode01/mode03/mode0A/broadcast |
+
+### 系统总线（3）
+
+| 协议 | 状态 | 方式 | 功能 |
 |------|------|------|------|
-| **HART** | Serial FSK | — | 短帧/长帧, Command 0/3, XOR 校验 |
-| **CC-Link** | RS-485 | — | 主从轮询, CRC-16/XMODEM |
-| **DNP3** | TCP, Serial | 20000 | 传输层分段/重组, Class 0 轮询, CRC-16/DNP |
-| **IEC 61850** | TCP | 102 | MMS Initiate/Conclude, Read/Write, BER-TLV |
-| **PROFIBUS** | Serial | — | 纯软实现 — 需 CP 5611 硬件 |
-| **CANopen** | CAN, Gateway | — | SDO 读/写, NMT 启停/复位, Heartbeat |
-| **DeviceNet** | CAN, Gateway | — | Explicit Messaging, Poll, I/O 连接 |
-| **Foundation Fieldbus** | Serial | — | 纯软实现 — 需 FF H1 接口卡 |
-| **AS-Interface** | Serial | — | 纯软实现 — 需 ASi 网关 |
-| **IO-Link** | Serial | — | 纯软实现 — 需 IO-Link Master |
-| **CC-Link IE** | Ethernet | — | 纯软实现 — 需 CC-Link IE 网关 |
-
-### IoT / 消息（2/2 已完成）
-
-| 协议 | 传输 | 端口 | 功能 |
-|------|------|------|------|
-| **MQTT** | TCP, WS | 1883 | 3.1.1 CONNECT/PUBLISH/SUBSCRIBE/PING |
-| **HART-IP** | TCP, UDP | 5094 | HART over TCP, 复用 HART 编解码 |
-
-### 汽车总线（5/5 — 2 纯软 + 3 硬件 SDK）
-
-| 协议 | 传输 | 波特率 | 功能 |
-|------|------|--------|------|
-| **LIN** | UART | — | 主从帧, PID 校验, Classic/Enhanced Checksum |
-| **K-Line** | Serial | 10400 | ISO 9141/14230, 5-baud Fast Init, OBD-II SID 01/03/09 |
-| **FlexRay** | CAN, Serial | — | Slot/Frame 编解码, CRC-16/XMODEM, SocketCAN + SerialBridge |
-| **SAE J1850** | CAN | — | PWM/VPW 编解码, Mode 01/03/0A, CRC-8 |
-| **MOST** | Serial | — | Hex-frame 编解码, Read/Write/Status, SerialBridge |
-
-### 楼宇 / 照明（2/2 — 1 纯软 + 1 硬件 SDK）
-
-| 协议 | 传输 | 功能 |
-|------|------|------|
-| **DALI** | Serial | 16-bit 前向帧, 8-bit 后向帧, 标准命令 (Off/Max/Dim) |
-| **LonWorks** | Serial | 纯软编解码 — 需 Neuron 芯片或网关 |
-
-### 硬件桥接（12/12 — 全部有 CmdBridge/SerialBridge 驱动）
-
-| 协议 | SDK 类型 | 功能 |
-|------|----------|------|
-| **EtherCAT** | CmdBridge + hex-codec | Upload/Download/Slaves 子命令, CoE 十六进制编解码 |
-| **POWERLINK** | CmdBridge + hex-codec | Read/Write/Status 子命令, SoC/Preq/Pres 帧 |
-| **SERCOS III** | CmdBridge + hex-codec | Read/Write/Phase 子命令, 阶段转换 (NRT→CP4) |
-| **SERCOS I/II** | CmdBridge + hex-codec | Read/Write/Status, 光纤环拓扑 |
-| **ControlNet** | CmdBridge + hex-codec | Read/Write/Status, CTDMA 调度, 生产者/消费者 |
-| **Interbus** | CmdBridge | Read/Decode, 环形拓扑, IBS CMD 帧 |
-| **WorldFIP** | CmdBridge | Read/Write/Decode, 生产者/消费者, 总线仲裁器 |
-| **Lightbus** | CmdBridge | Read/Decode, 光纤互连, 32节点 |
-| **Modbus Plus** | CmdBridge + hex-codec | Read/Write/Decode, 令牌传递, 对等 |
-| **ISA100.11a** | CmdBridge + hex-codec | Read/Write/List, 6LoWPAN 无线, 网状 |
-| **WirelessHART** | CmdBridge + hex-codec | Read/Write/Scan, TSMP MAC, 自组织 |
-| **SAE J1850** | CmdBridge | 车规诊断转 CmdBridge, 需 J1850 接口 |
-
-### 系统总线（3/3 — 全部有 sysfs/procfs 驱动）
-
-| 协议 | SDK 类型 | 功能 |
-|------|----------|------|
-| **PCI/PCIe** | sysfs — `/sys/bus/pci/devices/<BDF>/config` | 配置空间读写, PipeTransport, 需 CAP_SYS_ADMIN |
-| **VME/VPX** | procfs — `/proc/vme/<slot>` | A16/A24/A32 编址, PipeTransport, 需 vme_tsi148 模块 |
-| **CompactPCI** | sysfs — `/sys/bus/pci/devices/<BDF>/config` | PICMG 2.0, 热插拔, 3U/6U, 需 cpci_hotplug |
+| **PCI/PCIe** | raw-passthrough | sysfs — `/sys/bus/pci/devices/<BDF>/config` | 配置空间原始读写, PipeTransport, 需 CAP_SYS_ADMIN |
+| **VME/VPX** | raw-passthrough | procfs — `/proc/vme/<slot>` | 地址配置原始读写, PipeTransport, 需 vme_tsi148 模块 |
+| **CompactPCI** | raw-passthrough | sysfs — `/sys/bus/pci/devices/<BDF>/config` | 配置空间原始读写；PICMG 2.0/热插拔依赖驱动，需 cpci_hotplug |
 
 ---
 
@@ -168,26 +175,40 @@ industrial-protocols-go/
 │   └── transport/                # TCP/UDP/Pipe 传输
 │
 ├── protocols/                    # 40 协议模块
-│   ├── ethernet/                 # 5 工业以太网（全部完成）
-│   ├── fieldbus/                 # 11 现场总线（4 纯软 + 7 硬件 SDK）
-│   ├── iot/                      # 2 IoT/消息（全部完成）
-│   ├── automotive/               # 5 汽车总线（2 纯软 + 3 硬件 SDK）
-│   ├── building/                 # 2 楼宇/照明（1 纯软 + 1 硬件 SDK）
-│   ├── bridge/                   # 12 硬件桥接（CmdBridge/SerialBridge）
-│   └── system/                   # 3 系统总线（sysfs/procfs 驱动）
+│   ├── ethernet/                 # 5 个工业以太网模块
+│   ├── fieldbus/                 # 11 个现场总线模块
+│   ├── iot/                      # 2 个 IoT/消息模块
+│   ├── automotive/               # 5 个汽车总线模块
+│   ├── building/                 # 2 个楼宇/照明模块
+│   ├── bridge/                   # 12 个硬件桥接模块
+│   └── system/                   # 3 个系统总线模块
 │
 ├── examples/modbus_basic/        # Modbus TCP 示例
-├── _tools/                       # Makefile + 辅助脚本
+├── _tools/                       # Makefile（转发到根 Makefile）+ 辅助脚本
 └── docs/superpowers/             # 设计文档
 ```
 
-## 测试
+## 构建与测试
+
+所有命令均在仓库根目录执行，根 `Makefile` 会遍历 `go.work` 中的所有模块（kernel、40 个协议模块与 examples）：
 
 ```bash
-make test         # 全量测试
-make test-unit    # 仅单元测试
-make vet && make fmt
+make build        # 编译所有模块
+make vet          # 静态检查所有模块
+make test         # 运行所有模块测试
+make test-race    # 所有模块开启 -race 测试
+make cover        # 所有模块测试覆盖率
+make fmt-check    # 检查 gofmt 格式（不修改文件）
+make fmt          # 格式化所有 Go 文件
 ```
+
+`_tools/Makefile` 的同名目标会转发到根 `Makefile`；仓库没有按 build tag 分离的测试，`make test` 即运行全部模块测试。
+
+## 安全提示
+
+- 多数工业协议本身是明文且无认证的（例如 Modbus TCP、PROFINET DCP、BACnet、DNP3 明文模式；MQTT 编解码也未实现用户名/密码认证），请仅在可信工业网络中使用，或配合网络隔离/VPN，不要直接暴露到不可信网络。
+- Kernel 提供 TLS 包装，但不会改变协议编解码本身。客户端可用 `security.TLSConfig(certFile, keyFile, caFile, serverName...)` 与 `security.NewSecureTransport(inner, cfg)` 将已有 `Transport` 包装为 TLS；服务端可用 `security.TLSConfigServer(certFile, keyFile, caFile)` 创建配置（`caFile` 非空时要求并校验客户端证书）。`TLSConfig` 强制最低 TLS 1.2，`caFile` 为空时使用系统根证书；`NewSecureTransport` 在 `ServerName` 为空时从 `inner.Addr()` 的主机名推导，握手超时为 10 秒，并支持通过 `SetDeadline` 传递截止时间。
+- 使用 TLS 时请提供真实证书与私钥并妥善保护密钥文件，同时确认客户端校验的服务端名称（`serverName` 或传输地址主机名）。
 
 ---
 

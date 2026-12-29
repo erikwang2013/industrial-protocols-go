@@ -4,7 +4,6 @@ package most
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
@@ -51,6 +50,12 @@ type mostCodec struct{}
 
 // Encode serializes a MOST request into an AT command string.
 func (c *mostCodec) Encode(req *kernel.Request) ([]byte, error) {
+	if err := kernel.ValidateToken(req.Function); err != nil {
+		return nil, err
+	}
+	if err := kernel.ValidateToken(req.Address); err != nil {
+		return nil, err
+	}
 	switch req.Function {
 	case "read":
 		addr := req.Address
@@ -82,12 +87,15 @@ func (c *mostCodec) Encode(req *kernel.Request) ([]byte, error) {
 // Decode parses AT command response text into a kernel.Response.
 func (c *mostCodec) Decode(data []byte) (*kernel.Response, error) {
 	line := strings.TrimSpace(string(data))
+	if strings.HasPrefix(line, "ERROR") || strings.HasPrefix(line, "error") {
+		return nil, fmt.Errorf("most: adapter error: %s", line)
+	}
 
 	if strings.HasPrefix(line, "+OK:") {
 		payload := strings.TrimPrefix(line, "+OK:")
 		// Parse hex data from response
 		hexStr := strings.TrimSpace(payload)
-		parsed, err := parseHex(hexStr)
+		parsed, err := kernel.ParseHex(hexStr)
 		if err != nil {
 			return &kernel.Response{
 				Metadata: map[string]any{"raw": hexStr},
@@ -109,26 +117,4 @@ func (c *mostCodec) Decode(data []byte) (*kernel.Response, error) {
 		Data:     data,
 		Metadata: map[string]any{"raw": line},
 	}, nil
-}
-
-// parseHex converts a hex string (e.g. "48 65 6C 6C 6F" or "48656C6C6F") to bytes.
-func parseHex(s string) ([]byte, error) {
-	s = strings.ReplaceAll(s, " ", "")
-	s = strings.ReplaceAll(s, "0x", "")
-	s = strings.ReplaceAll(s, "0X", "")
-
-	// Must be even length
-	if len(s)%2 != 0 {
-		s = "0" + s
-	}
-
-	result := make([]byte, len(s)/2)
-	for i := 0; i < len(s); i += 2 {
-		b, err := strconv.ParseUint(s[i:i+2], 16, 8)
-		if err != nil {
-			return nil, fmt.Errorf("most: invalid hex byte %q: %w", s[i:i+2], err)
-		}
-		result[i/2] = byte(b)
-	}
-	return result, nil
 }

@@ -11,18 +11,12 @@ import (
 
 func TestExtraCRC16DNPKnownVector(t *testing.T) {
 	// Published CRC-16/DNP check value for "123456789" is 0xEA82.
-	// BUG: crc16DNP returns 0x69FF because the working variable is XORed
-	// with the full 16-bit CRC instead of being masked to 8 bits
-	// (temp := crc ^ b, missing the spec's & 0xFF).
 	if got := crc16DNP([]byte("123456789")); got != 0xEA82 {
 		t.Errorf("crc16DNP(123456789) = 0x%04X, want 0xEA82", got)
 	}
 }
 
 func TestExtraDecodeTPDUShortLength(t *testing.T) {
-	// BUG: decodeTPDU computes apduEnd = 10 + (length - 5); a length < 5
-	// makes apduEnd < apduStart and data[apduStart:apduEnd] panics
-	// (dnp3.go decodeTPDU).
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("decodeTPDU panicked on length < 5: %v", r)
@@ -30,7 +24,7 @@ func TestExtraDecodeTPDUShortLength(t *testing.T) {
 	}()
 	c, _ := New().NewCodec("tcp")
 	frame := []byte{TPDUStart1, TPDUStart2, 0x02, 0, 0, 0, 0, 0}
-	crc := crc16DNP(frame[3:8])
+	crc := crc16DNP(frame[2:8])
 	frame = append(frame, byte(crc), byte(crc>>8), 0x00, 0x00)
 	if _, err := c.Decode(frame); err == nil {
 		t.Fatal("expected parse error for length < 5")
@@ -38,9 +32,6 @@ func TestExtraDecodeTPDUShortLength(t *testing.T) {
 }
 
 func TestExtraDecodeTPDUTruncatedLength(t *testing.T) {
-	// BUG: decodeTPDU slices data[apduStart:apduEnd] without checking
-	// apduEnd against len(data); a length field that overruns the frame
-	// panics (dnp3.go decodeTPDU).
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("decodeTPDU panicked on truncated length: %v", r)
@@ -48,10 +39,88 @@ func TestExtraDecodeTPDUTruncatedLength(t *testing.T) {
 	}()
 	c, _ := New().NewCodec("tcp")
 	frame := []byte{TPDUStart1, TPDUStart2, 0x0F, 0x44, 0, 0, 0, 0} // length 15
-	crc := crc16DNP(frame[3:8])
+	crc := crc16DNP(frame[2:8])
 	frame = append(frame, byte(crc), byte(crc>>8), 0xAB, 0xCD)
 	if _, err := c.Decode(frame); err == nil {
 		t.Fatal("expected parse error for truncated length")
+	}
+}
+
+func TestExtraRealCRCHeaderVector(t *testing.T) {
+	// Independently computed CRC-16/DNP over length+control+dest+src
+	// ([07 C1 02 00 01 00]) is 0x30EE; over the old wrong range [C1 02 00 01 00]
+	// it is 0xEED0.
+	hdr := []byte{0x07, 0xC1, 0x02, 0x00, 0x01, 0x00}
+	if got := crc16DNP(hdr); got != 0x30EE {
+		t.Errorf("crc16DNP(header) = 0x%04X, want 0x30EE", got)
+	}
+	if got := crc16DNP(hdr[1:]); got != 0xEED0 {
+		t.Errorf("crc16DNP(header[1:]) = 0xEED0 sanity check got 0x%04X", got)
+	}
+	// Encoded read frame: header CRC little-endian EE 30, APDU [C1 01] CRC EB D2.
+	c, _ := New().NewCodec("tcp")
+	raw, err := c.Encode(&kernel.Request{Function: "read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte{0x05, 0x64, 0x07, 0xC1, 0x02, 0x00, 0x01, 0x00, 0xEE, 0x30, 0xC1, 0x01, 0xEB, 0xD2}
+	if len(raw) != len(want) {
+		t.Fatalf("len = %d, want %d (% X)", len(raw), len(want), raw)
+	}
+	for i := range want {
+		if raw[i] != want[i] {
+			t.Errorf("raw = % X, want % X", raw, want)
+			break
+		}
+	}
+}
+
+func TestExtraMissingOrBadAPDUCRC(t *testing.T) {
+	c, _ := New().NewCodec("tcp")
+	raw, err := c.Encode(&kernel.Request{Function: "read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Missing trailing APDU CRC must error instead of being skipped.
+	if _, err := c.Decode(raw[:len(raw)-2]); err == nil {
+		t.Error("expected error for missing APDU CRC")
+	}
+	// Corrupted APDU CRC must error.
+	bad := append([]byte(nil), raw...)
+	bad[len(bad)-1] ^= 0xFF
+	if _, err := c.Decode(bad); err == nil {
+		t.Error("expected error for bad APDU CRC")
+	}
+	// Corrupted header CRC must error.
+	bad = append([]byte(nil), raw...)
+	bad[8] ^= 0xFF
+	if _, err := c.Decode(bad); err == nil {
+		t.Error("expected error for bad header CRC")
+	}
+}
+
+func TestExtraSeqConcurrent(t *testing.T) {
+	codec, _ := New().NewCodec("tcp")
+	const n = 16
+	seqs := make(chan byte, n)
+	for i := 0; i < n; i++ {
+		go func() {
+			raw, err := codec.Encode(&kernel.Request{Function: "read"})
+			if err != nil || len(raw) < 4 {
+				t.Errorf("encode: %v", err)
+				seqs <- 0xFF
+				return
+			}
+			seqs <- raw[3] & 0x3F
+		}()
+	}
+	seen := make(map[byte]bool, n)
+	for i := 0; i < n; i++ {
+		s := <-seqs
+		if s == 0xFF || seen[s] {
+			t.Errorf("duplicate or invalid sequence %d", s)
+		}
+		seen[s] = true
 	}
 }
 
@@ -120,7 +189,7 @@ func TestExtraHeaderCRCByteOrder(t *testing.T) {
 	// Header CRC is appended little-endian per DNP3.
 	c, _ := New().NewCodec("tcp")
 	raw, _ := c.Encode(&kernel.Request{Function: "read"})
-	want := crc16DNP(raw[3:8])
+	want := crc16DNP(raw[2:8])
 	if got := binary.LittleEndian.Uint16(raw[8:10]); got != want {
 		t.Errorf("header CRC = 0x%04X, want 0x%04X", got, want)
 	}

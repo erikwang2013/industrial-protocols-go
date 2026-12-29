@@ -3,6 +3,10 @@
 package vme
 
 import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"os"
 	"testing"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
@@ -40,8 +44,8 @@ func TestCodecEncodeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(encoded) != 4 {
-		t.Errorf("expected 4 bytes, got %d", len(encoded))
+	if len(encoded) != 8 {
+		t.Errorf("expected 8 bytes (4-byte address header + 4 data), got %d", len(encoded))
 	}
 
 	decoded, err := c.Decode(encoded)
@@ -60,7 +64,10 @@ func TestCodecEncodeRoundTrip(t *testing.T) {
 
 func TestCodecDecodeEmpty(t *testing.T) {
 	c := &vmeCodec{}
-	resp, err := c.Decode([]byte{})
+	if _, err := c.Decode([]byte{}); err == nil {
+		t.Fatal("expected error for empty frame")
+	}
+	resp, err := c.Decode([]byte{0, 0, 0, 0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +81,7 @@ func TestCodecDecodeEmpty(t *testing.T) {
 
 func TestCodecPreservesVMEAddressing(t *testing.T) {
 	// VME supports A16, A24, A32 addressing modes.
-	// The codec passes address modifier bytes through transparently.
+	// The codec frames the A32 bus address ahead of the payload.
 	c := &vmeCodec{}
 	payload := []byte{
 		0x01,       // address modifier (A24 supervisory data)
@@ -90,8 +97,39 @@ func TestCodecPreservesVMEAddressing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(encoded) != 9 {
-		t.Errorf("expected 9 bytes, got %d", len(encoded))
+	if len(encoded) != 13 {
+		t.Fatalf("expected 13 bytes (4-byte address header + 9 data), got %d", len(encoded))
+	}
+	if binary.BigEndian.Uint32(encoded[:4]) != 0x00100000 {
+		t.Errorf("address header = 0x%X, want 0x00100000", binary.BigEndian.Uint32(encoded[:4]))
+	}
+	if !bytes.Equal(encoded[4:], payload) {
+		t.Errorf("payload = % X, want % X", encoded[4:], payload)
+	}
+	resp, err := c.Decode(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Address != "0x100000" {
+		t.Errorf("decoded address = %q, want 0x100000", resp.Address)
+	}
+	if !bytes.Equal(resp.Data, payload) {
+		t.Errorf("decoded data = % X, want % X", resp.Data, payload)
+	}
+}
+
+func TestCodecRejectsInvalidAddress(t *testing.T) {
+	c := &vmeCodec{}
+	for _, addr := range []string{"xyz", "0x", "0x100000000", "-1"} {
+		if _, err := c.Encode(&kernel.Request{Address: addr}); err == nil {
+			t.Errorf("expected error for address %q", addr)
+		}
+	}
+	if _, err := c.Encode(&kernel.Request{Address: "0xFFFFFFFC", Data: make([]byte, 5)}); err == nil {
+		t.Error("expected error for address range overflow")
+	}
+	if _, err := c.Encode(&kernel.Request{Address: "0xFFFFFFFC", Data: make([]byte, 4)}); err != nil {
+		t.Errorf("range ending at 2^32 should encode, got %v", err)
 	}
 }
 
@@ -100,10 +138,22 @@ func TestVMEDriverInterface(t *testing.T) {
 	_ = d // VMEDriver type exists and compiles
 }
 
+func TestNewVMEDriverRejectsSlotOutOfRange(t *testing.T) {
+	for _, slot := range []int{-1, 21, 99} {
+		if _, err := NewVMEDriver(slot); err == nil {
+			t.Errorf("NewVMEDriver(%d) expected range error", slot)
+		}
+	}
+}
+
 func TestNewVMEDriverMissingDevice(t *testing.T) {
-	// A high slot number should fail unless hardware is present.
-	_, err := NewVMEDriver(99)
-	if err == nil {
-		t.Skip("unexpected success — VME hardware may be present")
+	_, err := NewVMEDriver(0)
+	switch {
+	case err == nil:
+		t.Skip("VME slot 0 exists on this system")
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, os.ErrPermission):
+		t.Skipf("VME slot 0 unavailable: %v", err)
+	default:
+		t.Fatalf("unexpected error cause: %v", err)
 	}
 }

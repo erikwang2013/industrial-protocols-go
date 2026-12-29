@@ -53,6 +53,7 @@ func TestDecodeAck(t *testing.T) {
 	ack := make([]byte, 28)
 	copy(ack, "ACK")
 	ack[3] = 'F'
+	ack[4] = 28 // message size at offset 4
 	resp, err := c.Decode(ack)
 	if err != nil {
 		t.Fatal(err)
@@ -65,16 +66,29 @@ func TestDecodeAck(t *testing.T) {
 
 func TestDecodeOpenResponse(t *testing.T) {
 	c, _ := New().NewCodec("binary")
-	opn := make([]byte, 8)
-	copy(opn, "OPN")
-	opn[3] = 'F'
-	resp, err := c.Decode(opn)
+	raw, err := c.Encode(&kernel.Request{Function: "open_secure_channel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.Decode(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fn, ok := resp.Metadata["function"].(string)
 	if !ok || fn != "open_response" {
 		t.Errorf("expected open_response, got %v", resp.Metadata["function"])
+	}
+	if got := resp.Metadata["security_policy_uri"]; got != securityPolicyNone {
+		t.Errorf("policy uri = %v, want %s", got, securityPolicyNone)
+	}
+	if got := resp.Metadata["secure_channel_id"]; got != uint32(0) {
+		t.Errorf("secure channel id = %v, want 0", got)
+	}
+	if got := resp.Metadata["sequence_number"]; got != uint32(1) {
+		t.Errorf("sequence number = %v, want 1", got)
+	}
+	if string(resp.Data[:4]) != "OPNF" {
+		t.Errorf("data type = %q", resp.Data[:4])
 	}
 }
 

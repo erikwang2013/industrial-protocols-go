@@ -80,3 +80,56 @@ func TestExtraDecodeErrors(t *testing.T) {
 		t.Error("expected error for CRC mismatch")
 	}
 }
+
+func TestExtraEncodeDataTooLong(t *testing.T) {
+	c, _ := New().NewCodec("rs485")
+	if _, err := c.Encode(&kernel.Request{Function: "write", Data: make([]byte, 256)}); err == nil {
+		t.Error("expected error for 256-byte payload")
+	}
+	raw, err := c.Encode(&kernel.Request{Function: "write", Data: make([]byte, 255)})
+	if err != nil {
+		t.Fatalf("255-byte payload should be accepted: %v", err)
+	}
+	if raw[3] != 255 {
+		t.Errorf("data length byte = %d, want 255", raw[3])
+	}
+}
+
+func TestExtraDecodeEndDelimiter(t *testing.T) {
+	c, _ := New().NewCodec("rs485")
+	raw, err := c.Encode(&kernel.Request{Function: "read", Data: []byte{0x01}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := append([]byte(nil), raw...)
+	bad[len(bad)-1] = 0x00
+	if _, err := c.Decode(bad); err == nil {
+		t.Error("expected error for missing end delimiter")
+	}
+}
+
+func TestExtraStationToUint(t *testing.T) {
+	c, _ := New().NewCodec("rs485")
+	raw, err := c.Encode(&kernel.Request{
+		Function: "read",
+		Metadata: map[string]any{"station": int(5)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw[1] != 5 {
+		t.Errorf("station = %d, want 5", raw[1])
+	}
+	if _, err := c.Encode(&kernel.Request{
+		Function: "read",
+		Metadata: map[string]any{"station": 256},
+	}); err == nil {
+		t.Error("expected error for station > 255")
+	}
+	if _, err := c.Encode(&kernel.Request{
+		Function: "read",
+		Metadata: map[string]any{"station": "x"},
+	}); err == nil {
+		t.Error("expected error for non-numeric station")
+	}
+}

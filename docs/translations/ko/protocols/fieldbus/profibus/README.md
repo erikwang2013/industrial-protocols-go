@@ -20,5 +20,9 @@ TCP 게이트웨이 브리지를 통한 PROFIBUS DP/PA 프로토콜.
 
 ```go
 driver, codec, err := profibus.NewGatewayDriver("192.168.0.50:2000")
-handler, err := profibus.ReadyHandler("192.168.0.50:2000")
+handler, closeFn, err := profibus.ReadyHandler("192.168.0.50:2000")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

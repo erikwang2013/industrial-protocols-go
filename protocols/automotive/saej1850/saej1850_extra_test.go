@@ -55,7 +55,7 @@ func TestBuildIDsCustomPriority(t *testing.T) {
 
 func TestExtraDecodeShortBounds(t *testing.T) {
 	c := newCodec(t)
-	for _, n := range []int{0, 3, 4, 7} {
+	for _, n := range []int{0, 3, 4, 7, 15} {
 		if _, err := c.Decode(make([]byte, n)); err == nil {
 			t.Errorf("expected error for %d-byte frame", n)
 		}
@@ -84,10 +84,23 @@ func TestEncodeMode01PID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// CAN frame: ID(4) + data(8); data[0]=0x02 len, data[1]=mode, data[2]=PID.
-	// The wire format carries the first 4 data bytes at raw[4:8].
-	if raw[4] != 0x02 || raw[5] != 0x01 || raw[6] != 0x0C {
-		t.Errorf("mode01 frame data = % X, want 02 01 0C 00", raw[4:])
+	// can_frame: ID(4) + DLC(1) + pad(3) + data(8); data[0]=0x02 len, data[1]=mode, data[2]=PID.
+	if raw[8] != 0x02 || raw[9] != 0x01 || raw[10] != 0x0C {
+		t.Errorf("mode01 frame data = % X, want 02 01 0C 00...", raw[8:16])
+	}
+}
+
+func TestEncodeMetadataToUint(t *testing.T) {
+	c := newCodec(t)
+	raw, err := c.Encode(&kernel.Request{
+		Function: "diag_request",
+		Metadata: map[string]any{"mode": 0x22, "pid": 0x0C},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw[9] != 0x22 || raw[10] != 0x0C {
+		t.Errorf("payload = % X, want 02 22 0C", raw[8:11])
 	}
 }
 
@@ -119,5 +132,15 @@ func TestDecodePhysicalResponseMetadata(t *testing.T) {
 	}
 	if resp.Metadata["type"] != "physical_response" {
 		t.Errorf("type = %v, want physical_response", resp.Metadata["type"])
+	}
+}
+
+func TestReadyHandlerBadInterface(t *testing.T) {
+	h, closeFn, err := ReadyHandler("no-such-can0")
+	if err == nil {
+		t.Skip("interface unexpectedly exists")
+	}
+	if h != nil || closeFn != nil {
+		t.Error("expected nil handler and closeFn on start failure")
 	}
 }

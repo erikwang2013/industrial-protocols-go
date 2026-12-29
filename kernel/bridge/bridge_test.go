@@ -42,10 +42,11 @@ func TestCmdBridgeEcho(t *testing.T) {
 
 	buf := make([]byte, 32)
 	n, err := tr.Read(buf)
-	if err == nil && n > 0 {
-		if strings.TrimSpace(string(buf[:n])) == "hello" {
-			t.Log("echo bridge works")
-		}
+	if err != nil {
+		t.Fatalf("read from echo child failed: %v", err)
+	}
+	if got := strings.TrimSpace(string(buf[:n])); got != "hello" {
+		t.Fatalf("echo output = %q, want %q", got, "hello")
 	}
 	tr.Close()
 }
@@ -124,4 +125,18 @@ func TestBridgeHelperProcess(t *testing.T) {
 	}
 	io.Copy(os.Stdout, os.Stdin)
 	os.Exit(0)
+}
+
+func TestCmdBridge_StopTwice(t *testing.T) {
+	b := NewCmdBridge(os.Args[0], "-test.run=TestBridgeHelperProcess", "--")
+	b.cmd.Env = append(os.Environ(), "BRIDGE_HELPER=1")
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Stop(); err != nil {
+		t.Fatal(err)
+	}
 }

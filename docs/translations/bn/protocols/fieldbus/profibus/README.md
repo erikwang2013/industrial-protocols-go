@@ -20,5 +20,9 @@ TCP গেটওয়ে ব্রিজের মাধ্যমে PROFIBUS D
 
 ```go
 driver, codec, err := profibus.NewGatewayDriver("192.168.0.50:2000")
-handler, err := profibus.ReadyHandler("192.168.0.50:2000")
+handler, closeFn, err := profibus.ReadyHandler("192.168.0.50:2000")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

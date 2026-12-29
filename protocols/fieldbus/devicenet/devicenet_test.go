@@ -58,12 +58,12 @@ func TestEncodeOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(data) != 8 {
-		t.Fatalf("expected 8 bytes, got %d", len(data))
+	if len(data) != 16 {
+		t.Fatalf("expected 16 bytes, got %d", len(data))
 	}
 	// Open command: first data byte is 0x4B
-	if data[4] != 0x4B {
-		t.Errorf("expected open command 0x4B, got 0x%02X", data[4])
+	if data[8] != 0x4B {
+		t.Errorf("expected open command 0x4B, got 0x%02X", data[8])
 	}
 }
 
@@ -77,26 +77,22 @@ func TestEncodePoll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(data) != 8 {
-		t.Fatalf("expected 8 bytes, got %d", len(data))
+	if len(data) != 16 {
+		t.Fatalf("expected 16 bytes, got %d", len(data))
 	}
-	if data[4] != 0xA5 || data[5] != 0x5A {
-		t.Errorf("expected poll data A5 5A, got %02X %02X", data[4], data[5])
+	if data[8] != 0xA5 || data[9] != 0x5A {
+		t.Errorf("expected poll data A5 5A, got %02X %02X", data[8], data[9])
 	}
 }
 
-func TestEncodePollTruncate(t *testing.T) {
+func TestEncodePollRejectsOversizedData(t *testing.T) {
 	c, _ := New().NewCodec("can")
 	req := &kernel.Request{
 		Function: "poll",
 		Data:     []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
 	}
-	data, err := c.Encode(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(data) != 8 {
-		t.Fatalf("expected 8 bytes, got %d", len(data))
+	if _, err := c.Encode(req); err == nil {
+		t.Fatal("expected error for poll payload longer than 8 bytes")
 	}
 }
 
@@ -110,10 +106,13 @@ func TestEncodeUnknownFunction(t *testing.T) {
 
 func TestDecodeCANFrame(t *testing.T) {
 	c, _ := New().NewCodec("can")
-	f := marshalCAN(bridge.CANFrame{
+	f, err := bridge.MarshalCANFrame(bridge.CANFrame{
 		ID:   0x401,
 		Data: []byte{0xAA, 0xBB, 0xCC, 0xDD, 0x00, 0x00, 0x00, 0x00},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp, err := c.Decode(f)
 	if err != nil {
 		t.Fatal(err)
@@ -167,15 +166,21 @@ func TestMarshalRoundTrip(t *testing.T) {
 		Data: []byte{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88},
 		Ext:  false,
 	}
-	buf := marshalCAN(orig)
-	restored := unmarshalCAN(buf)
+	buf, err := bridge.MarshalCANFrame(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := bridge.UnmarshalCANFrame(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if restored.ID != orig.ID {
 		t.Errorf("ID mismatch: %x vs %x", restored.ID, orig.ID)
 	}
 	if restored.Ext != orig.Ext {
 		t.Error("Ext flag mismatch")
 	}
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 8; i++ {
 		if restored.Data[i] != orig.Data[i] {
 			t.Errorf("data byte %d mismatch: %x vs %x", i, restored.Data[i], orig.Data[i])
 		}
@@ -188,10 +193,16 @@ func TestMarshalRoundTripExtended(t *testing.T) {
 		Data: []byte{0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x00, 0x00, 0x00},
 		Ext:  true,
 	}
-	buf := marshalCAN(orig)
-	restored := unmarshalCAN(buf)
-	if restored.ID != orig.ID&0x7FFFFFFF {
-		t.Errorf("ID mismatch: %x vs %x", restored.ID, orig.ID&0x7FFFFFFF)
+	buf, err := bridge.MarshalCANFrame(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := bridge.UnmarshalCANFrame(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.ID != orig.ID&0x1FFFFFFF {
+		t.Errorf("ID mismatch: %x vs %x", restored.ID, orig.ID&0x1FFFFFFF)
 	}
 	if !restored.Ext {
 		t.Error("expected extended frame flag")

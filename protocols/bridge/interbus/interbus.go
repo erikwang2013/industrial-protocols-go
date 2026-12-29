@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	interbusMagic   = 0x1B55
-	interbusCmdRead = 0x01
+	interbusMagic    = 0x1B55
+	interbusCmdRead  = 0x01
 	interbusCmdWrite = 0x02
 )
 

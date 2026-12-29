@@ -3,8 +3,10 @@
 package transport
 
 import (
+	"context"
 	"net"
 	"sync"
+	"time"
 )
 
 // UDPTransport implements Transport over a UDP connection.
@@ -17,7 +19,18 @@ type UDPTransport struct {
 
 // DialUDP opens a UDP connection to address and returns a Transport.
 func DialUDP(address string) (*UDPTransport, error) {
-	conn, err := net.Dial("udp", address)
+	return DialUDPContext(context.Background(), address)
+}
+
+// DialUDPContext opens a UDP connection, honoring ctx and a default dial timeout.
+func DialUDPContext(ctx context.Context, address string) (*UDPTransport, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, DefaultDialTimeout)
+	defer cancel()
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "udp", address)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +65,11 @@ func (t *UDPTransport) Close() error {
 	}
 	t.closed = true
 	return t.conn.Close()
+}
+
+// SetDeadline sets read and write deadlines on the underlying connection.
+func (t *UDPTransport) SetDeadline(deadline time.Time) error {
+	return t.conn.SetDeadline(deadline)
 }
 
 func (t *UDPTransport) Addr() string {

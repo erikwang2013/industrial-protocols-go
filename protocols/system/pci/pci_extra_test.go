@@ -15,15 +15,11 @@ func TestCodecNilData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out != nil {
-		t.Errorf("Encode(nil data) = %v, want nil", out)
+	if len(out) != 4 || !bytes.Equal(out, []byte{0, 0, 0, 0}) {
+		t.Errorf("Encode(empty) = %v, want 4-byte zero offset header", out)
 	}
-	resp, err := c.Decode(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.Data != nil {
-		t.Errorf("Decode(nil) data = %v, want nil", resp.Data)
+	if _, err := c.Decode(nil); err == nil {
+		t.Error("Decode(nil) expected error for short frame")
 	}
 }
 
@@ -38,8 +34,18 @@ func TestNewPCIDriverRejectsInvalidBDF(t *testing.T) {
 func TestCodecPassthroughBytes(t *testing.T) {
 	c, _ := New().NewCodec("pci")
 	in := []byte{0xAA, 0x55}
-	out, _ := c.Encode(&kernel.Request{Data: in})
-	if !bytes.Equal(out, in) {
-		t.Errorf("Encode = %v, want %v", out, in)
+	out, err := c.Encode(&kernel.Request{Data: in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out[4:], in) {
+		t.Errorf("Encode payload = %v, want %v", out[4:], in)
+	}
+	resp, err := c.Decode(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(resp.Data, in) {
+		t.Errorf("Decode data = %v, want %v", resp.Data, in)
 	}
 }

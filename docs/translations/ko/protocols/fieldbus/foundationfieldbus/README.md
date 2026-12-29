@@ -20,5 +20,9 @@ TCP 게이트웨이 브리지를 통한 Foundation Fieldbus H1/HSE.
 
 ```go
 driver, codec, err := foundationfieldbus.NewGatewayDriver("192.168.0.20:2002")
-handler, err := foundationfieldbus.ReadyHandler("192.168.0.20:2002")
+handler, closeFn, err := foundationfieldbus.ReadyHandler("192.168.0.20:2002")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

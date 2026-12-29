@@ -27,18 +27,26 @@ func main() {
 	}
 
 	handler := func(ctx context.Context, req *kernel.Request) (*kernel.Response, error) {
-		if req.Metadata == nil {
-			req.Metadata = map[string]any{}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		req.Metadata["unit_id"] = byte(1)
-		raw, err := codec.Encode(req)
+		if err := transport.DeadlineFromContext(ctx, tr); err != nil {
+			return nil, err
+		}
+		meta := map[string]any{"unit_id": byte(1)}
+		for k, v := range req.Metadata {
+			meta[k] = v
+		}
+		reqCopy := *req
+		reqCopy.Metadata = meta
+		raw, err := codec.Encode(&reqCopy)
 		if err != nil {
 			return nil, err
 		}
 		if _, err := tr.Write(raw); err != nil {
 			return nil, err
 		}
-		buf := make([]byte, 256)
+		buf := make([]byte, 260)
 		n, err := tr.Read(buf)
 		if err != nil {
 			return nil, err
@@ -53,7 +61,7 @@ func main() {
 
 	resp, err := wrapped(context.Background(), &kernel.Request{
 		Function: "read_holding_registers",
-		Address:  "40001",
+		Address:  "0",
 		Count:    2,
 	})
 	if err != nil {

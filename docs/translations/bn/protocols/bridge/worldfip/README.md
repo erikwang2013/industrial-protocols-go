@@ -20,5 +20,9 @@ TCP গেটওয়ে ব্রিজের মাধ্যমে WorldFIP �
 
 ```go
 driver, codec, err := worldfip.NewGatewayDriver("192.168.0.70:2007")
-handler, err := worldfip.ReadyHandler("192.168.0.70:2007")
+handler, closeFn, err := worldfip.ReadyHandler("192.168.0.70:2007")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

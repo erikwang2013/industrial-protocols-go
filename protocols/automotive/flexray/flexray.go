@@ -56,16 +56,18 @@ func (c *flexrayCodec) Encode(req *kernel.Request) ([]byte, error) {
 	switch req.Function {
 	case "frame":
 		cycle := c.baseCycle
-		if v, ok := req.Metadata["cycle"].(float64); ok {
-			cycle = uint16(v)
+		if v, ok := req.Metadata["cycle"]; ok {
+			if u, ok := kernel.ToUint(v); ok {
+				cycle = uint16(u)
+			}
 		}
 		ppi := byte(0)
 		if v, ok := req.Metadata["ppi"].(bool); ok && v {
 			ppi = 1
 		}
 		payload := req.Data
-		if len(payload) > 254 {
-			payload = payload[:254]
+		if len(payload) > 3 {
+			return nil, fmt.Errorf("flexray: payload length %d exceeds 3 bytes (header+CRC fit 8-byte CAN frame)", len(payload))
 		}
 
 		// Build FlexRay cycle payload
@@ -79,20 +81,20 @@ func (c *flexrayCodec) Encode(req *kernel.Request) ([]byte, error) {
 		// CAN ID: 29-bit with slot and cycle
 		canID := uint32(0x01000000) | (uint32(c.slotID) << 10) | uint32(cycle&0x3F)
 
-		return marshalCAN(bridge.CANFrame{
+		return bridge.MarshalCANFrame(bridge.CANFrame{
 			ID:   canID,
-			Data: frPayload[:min(len(frPayload), 4)], // First 4 bytes in CAN frame
+			Data: frPayload,
 			Ext:  true,
-		}), nil
+		})
 
 	case "status":
 		// Status request returns current slot configuration
 		canID := uint32(0x02000000) | uint32(c.slotID)
-		return marshalCAN(bridge.CANFrame{
+		return bridge.MarshalCANFrame(bridge.CANFrame{
 			ID:   canID,
 			Data: []byte{byte(c.slotID), byte(c.slotID >> 8), byte(c.baseCycle), byte(c.baseCycle >> 8)},
 			Ext:  true,
-		}), nil
+		})
 
 	default:
 		return nil, fmt.Errorf("flexray: unknown function %q", req.Function)
@@ -101,36 +103,33 @@ func (c *flexrayCodec) Encode(req *kernel.Request) ([]byte, error) {
 
 // Decode deserializes a CAN frame into a kernel.Response.
 func (c *flexrayCodec) Decode(data []byte) (*kernel.Response, error) {
-	if len(data) < 8 {
-		return nil, fmt.Errorf("flexray: frame too short")
+	f, err := bridge.UnmarshalCANFrame(data)
+	if err != nil {
+		return nil, fmt.Errorf("flexray: %w", err)
 	}
-	f := unmarshalCAN(data)
 	meta := map[string]any{
 		"can_id":  f.ID,
 		"ext":     f.Ext,
 		"slot_id": uint16((f.ID >> 10) & 0x3FF),
 		"cycle":   uint16(f.ID & 0x3F),
 	}
-	return &kernel.Response{Data: f.Data, Metadata: meta}, nil
-}
-
-// marshalCAN serializes a CANFrame into an 8-byte wire format.
-func marshalCAN(f bridge.CANFrame) []byte {
-	buf := make([]byte, 8)
-	binary.LittleEndian.PutUint32(buf[0:4], f.ID)
-	if f.Ext {
-		buf[3] |= 0x80
+	switch f.ID & 0xFF000000 {
+	case 0x01000000:
+		if len(f.Data) < 5 {
+			return nil, fmt.Errorf("flexray: frame payload too short (%d bytes)", len(f.Data))
+		}
+		body := f.Data[:len(f.Data)-2]
+		want := binary.LittleEndian.Uint16(f.Data[len(f.Data)-2:])
+		if got := crc16(body); got != want {
+			return nil, fmt.Errorf("flexray: CRC mismatch: got 0x%04X, want 0x%04X", got, want)
+		}
+		return &kernel.Response{Data: f.Data[3 : len(f.Data)-2], Metadata: meta}, nil
+	case 0x02000000:
+		if len(f.Data) < 4 {
+			return nil, fmt.Errorf("flexray: status frame too short (%d bytes)", len(f.Data))
+		}
 	}
-	copy(buf[4:], f.Data)
-	return buf
-}
-
-// unmarshalCAN deserializes an 8-byte wire format into a CANFrame.
-func unmarshalCAN(data []byte) bridge.CANFrame {
-	id := binary.LittleEndian.Uint32(data[0:4])
-	ext := data[3]&0x80 != 0
-	id &= 0x7FFFFFFF
-	return bridge.CANFrame{ID: id, Data: data[4:8], Ext: ext}
+	return &kernel.Response{Data: f.Data, Metadata: meta}, nil
 }
 
 // crc16 computes CRC-16/XMODEM over the given data.

@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	lightbusMagic   = 0x4C42
-	lightbusCmdRead = 0x01
+	lightbusMagic    = 0x4C42
+	lightbusCmdRead  = 0x01
 	lightbusCmdWrite = 0x02
 )
 

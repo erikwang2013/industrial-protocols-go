@@ -20,5 +20,9 @@
 
 ```go
 driver, codec, err := lonworks.NewGatewayDriver("192.168.0.90:2009")
-handler, err := lonworks.ReadyHandler("192.168.0.90:2009")
+handler, closeFn, err := lonworks.ReadyHandler("192.168.0.90:2009")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

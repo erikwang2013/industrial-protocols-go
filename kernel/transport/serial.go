@@ -5,6 +5,7 @@ package transport
 import (
 	"errors"
 	"sync"
+	"time"
 )
 
 // ReadWriteCloser is the subset of io.ReadWriteCloser needed for a serial port.
@@ -52,12 +53,21 @@ func (t *SerialTransport) Write(p []byte) (int, error) {
 
 func (t *SerialTransport) Close() error {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.closed {
+		t.mu.Unlock()
 		return nil
 	}
 	t.closed = true
+	t.mu.Unlock()
 	return t.rw.Close()
+}
+
+// SetDeadline forwards the deadline to the underlying port when supported.
+func (t *SerialTransport) SetDeadline(deadline time.Time) error {
+	if ds, ok := t.rw.(DeadlineSetter); ok {
+		return ds.SetDeadline(deadline)
+	}
+	return nil
 }
 
 func (t *SerialTransport) Addr() string {

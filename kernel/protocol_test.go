@@ -6,9 +6,9 @@ import "testing"
 
 type testProtocol struct{}
 
-func (p *testProtocol) Name() string                 { return "test" }
-func (p *testProtocol) Variants() []string           { return []string{"v1", "v2"} }
-func (p *testProtocol) DefaultPort() int             { return 9000 }
+func (p *testProtocol) Name() string       { return "test" }
+func (p *testProtocol) Variants() []string { return []string{"v1", "v2"} }
+func (p *testProtocol) DefaultPort() int   { return 9000 }
 func (p *testProtocol) NewCodec(v string) (Codec, error) {
 	return nil, nil
 }

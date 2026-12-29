@@ -12,8 +12,28 @@ import (
 
 func TestModbusCRC16KnownVector(t *testing.T) {
 	// CRC-16/ARC (Modbus) check value for "123456789" is 0x4B37.
-	if got := modbusCRC16([]byte("123456789")); got != 0x4B37 {
-		t.Errorf("modbusCRC16(\"123456789\") = 0x%04X, want 0x4B37", got)
+	if got := kernel.CRC16Modbus([]byte("123456789")); got != 0x4B37 {
+		t.Errorf("CRC16Modbus(\"123456789\") = 0x%04X, want 0x4B37", got)
+	}
+}
+
+func TestEncodeIntDestMetadata(t *testing.T) {
+	c, _ := New().NewCodec("gateway")
+	raw, err := c.Encode(&kernel.Request{
+		Function: "read",
+		Metadata: map[string]any{"dest": 7},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw[2] != 7 {
+		t.Errorf("dest = %d, want 7", raw[2])
+	}
+	if _, err := c.Encode(&kernel.Request{
+		Function: "read",
+		Metadata: map[string]any{"dest": 256},
+	}); err == nil {
+		t.Error("expected error for out-of-range dest")
 	}
 }
 
@@ -37,7 +57,7 @@ func TestEncodeWriteDestMetadata(t *testing.T) {
 		t.Errorf("cmd = 0x%02X, want 0x02", raw[3])
 	}
 	crc := binary.LittleEndian.Uint16(raw[len(raw)-2:])
-	if crc != modbusCRC16(raw[:len(raw)-2]) {
+	if crc != kernel.CRC16Modbus(raw[:len(raw)-2]) {
 		t.Error("bad CRC")
 	}
 }

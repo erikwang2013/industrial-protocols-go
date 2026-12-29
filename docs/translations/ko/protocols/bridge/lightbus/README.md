@@ -20,5 +20,9 @@ TCP 게이트웨이 브리지를 통한 Beckhoff Lightbus 광섬유 프로토콜
 
 ```go
 driver, codec, err := lightbus.NewGatewayDriver("192.168.0.80:2008")
-handler, err := lightbus.ReadyHandler("192.168.0.80:2008")
+handler, closeFn, err := lightbus.ReadyHandler("192.168.0.80:2008")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

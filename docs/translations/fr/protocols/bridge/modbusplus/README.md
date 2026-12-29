@@ -13,7 +13,11 @@ Modbus Plus (MB+) est un réseau industriel à passage de jeton à haut débit d
 
 ```go
 driver, codec, err := modbusplus.NewGatewayDriver("192.168.0.160:2010")
-handler, err := modbusplus.ReadyHandler("192.168.0.160:2010")
+handler, closeFn, err := modbusplus.ReadyHandler("192.168.0.160:2010")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```
 
 ## Pilote Cmd

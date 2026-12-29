@@ -4,7 +4,6 @@ package powerlink
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
@@ -46,6 +45,12 @@ type powerlinkCodec struct{}
 
 // Encode serializes a POWERLINK request into a CLI command.
 func (c *powerlinkCodec) Encode(req *kernel.Request) ([]byte, error) {
+	if err := kernel.ValidateToken(req.Function); err != nil {
+		return nil, err
+	}
+	if err := kernel.ValidateToken(req.Address); err != nil {
+		return nil, err
+	}
 	switch req.Function {
 	case "read":
 		addr := req.Address
@@ -77,6 +82,9 @@ func (c *powerlinkCodec) Encode(req *kernel.Request) ([]byte, error) {
 // Decode parses openPOWERLINK CLI output into a kernel.Response.
 func (c *powerlinkCodec) Decode(data []byte) (*kernel.Response, error) {
 	line := strings.TrimSpace(string(data))
+	if strings.HasPrefix(line, "ERROR") || strings.HasPrefix(line, "error") {
+		return nil, fmt.Errorf("powerlink: adapter error: %s", line)
+	}
 
 	if strings.HasPrefix(line, "NMT_") || strings.HasPrefix(line, "STATE:") {
 		return &kernel.Response{
@@ -84,7 +92,7 @@ func (c *powerlinkCodec) Decode(data []byte) (*kernel.Response, error) {
 		}, nil
 	}
 
-	parsed, err := parseHex(line)
+	parsed, err := kernel.ParseHex(line)
 	if err == nil && len(parsed) > 0 {
 		return &kernel.Response{
 			Data:     parsed,
@@ -96,25 +104,4 @@ func (c *powerlinkCodec) Decode(data []byte) (*kernel.Response, error) {
 		Data:     data,
 		Metadata: map[string]any{"raw": line},
 	}, nil
-}
-
-func parseHex(s string) ([]byte, error) {
-	s = strings.TrimPrefix(s, "0x")
-	s = strings.TrimPrefix(s, "0X")
-	s = strings.ReplaceAll(s, " ", "")
-	if len(s)%2 != 0 {
-		s = "0" + s
-	}
-	if len(s) == 0 {
-		return nil, fmt.Errorf("empty")
-	}
-	result := make([]byte, len(s)/2)
-	for i := 0; i < len(s); i += 2 {
-		b, err := strconv.ParseUint(s[i:i+2], 16, 8)
-		if err != nil {
-			return nil, err
-		}
-		result[i/2] = byte(b)
-	}
-	return result, nil
 }

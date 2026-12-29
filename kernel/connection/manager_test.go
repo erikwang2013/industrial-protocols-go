@@ -3,6 +3,7 @@
 package connection
 
 import (
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -375,4 +376,47 @@ func TestManager_SimpleTransportIO(t *testing.T) {
 	if tr.Alive() {
 		t.Error("expected transport closed after Release")
 	}
+}
+
+func TestManager_ReleasedPoolTransportRejectsIO(t *testing.T) {
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	go echoServer(ln)
+
+	mgr := NewManager(&LazyStrategy{})
+	if err := mgr.Register(&DeviceConfig{
+		Name: "plc", Network: "tcp", Addr: ln.Addr().String(), Timeout: time.Second,
+		Pool: &PoolConfig{MaxSize: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Shutdown()
+
+	tr, err := mgr.Acquire("plc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.Release(tr)
+	if tr.Alive() {
+		t.Error("released transport must not be alive")
+	}
+	if _, err := tr.Write([]byte("x")); err == nil {
+		t.Error("released transport must reject Write")
+	}
+}
+
+func TestManager_ShutdownRejectsAcquire(t *testing.T) {
+	mgr := NewManager(&LazyStrategy{})
+	if err := mgr.Register(&DeviceConfig{Name: "d", Network: "tcp", Addr: "127.0.0.1:1", Timeout: time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	mgr.Shutdown()
+	if _, err := mgr.Acquire("d"); !errors.Is(err, ErrManagerClosed) {
+		t.Errorf("expected ErrManagerClosed, got %v", err)
+	}
+}
+
+func TestManager_ReleaseNil(t *testing.T) {
+	mgr := NewManager(nil)
+	mgr.Release(nil) // must not panic
 }

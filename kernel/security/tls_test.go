@@ -37,11 +37,15 @@ func generateCert(t *testing.T) tls.Certificate {
 	}
 
 	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "localhost"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
-		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "localhost"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
@@ -271,5 +275,101 @@ func TestNewSecureTransport_HandshakeFailure(t *testing.T) {
 	tlsCfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}
 	if _, err := NewSecureTransport(tr, tlsCfg); err == nil {
 		t.Error("expected handshake failure against a non-TLS server")
+	}
+}
+
+func TestSecureTransport_ClientVerifiesServer(t *testing.T) {
+	certFile, keyFile := writePEMFiles(t)
+	serverCert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &tls.Config{Certificates: []tls.Certificate{serverCert}, MinVersion: tls.VersionTLS12}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buf := make([]byte, 32)
+		n, _ := conn.Read(buf)
+		conn.Write(buf[:n])
+	}()
+
+	tr, err := transport.DialTCP(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientCfg, err := TLSConfig(certFile, keyFile, certFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := NewSecureTransport(tr, clientCfg)
+	if err != nil {
+		t.Fatalf("client handshake with derived ServerName failed: %v", err)
+	}
+	defer sec.Close()
+	if _, err := sec.Write([]byte("ok")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 16)
+	n, err := sec.Read(buf)
+	if err != nil || string(buf[:n]) != "ok" {
+		t.Fatalf("echo = %q, %v", buf[:n], err)
+	}
+}
+
+func TestSecureTransport_RejectsUntrustedCA(t *testing.T) {
+	serverCertFile, serverKeyFile := writePEMFiles(t)
+	serverCert, err := tls.LoadX509KeyPair(serverCertFile, serverKeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{serverCert}, MinVersion: tls.VersionTLS12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		_ = conn.(*tls.Conn).Handshake()
+		conn.Close()
+	}()
+
+	caCertFile, caKeyFile := writePEMFiles(t) // unrelated CA
+	tr, err := transport.DialTCP(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientCfg, err := TLSConfig(caCertFile, caKeyFile, caCertFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewSecureTransport(tr, clientCfg); err == nil {
+		t.Fatal("handshake must fail for untrusted server certificate")
+	}
+	if tr.Alive() {
+		t.Error("failed handshake must close inner transport")
+	}
+}
+
+func TestTLSConfig_ServerName(t *testing.T) {
+	certFile, keyFile := writePEMFiles(t)
+	cfg, err := TLSConfig(certFile, keyFile, "", "plc.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ServerName != "plc.example" {
+		t.Errorf("ServerName = %q, want plc.example", cfg.ServerName)
 	}
 }

@@ -156,12 +156,18 @@ func TestDecodeRoundTrip(t *testing.T) {
 
 func TestDecodeSyncError(t *testing.T) {
 	c, _ := New().NewCodec("uart")
-	resp, err := c.Decode([]byte{0x00, 0x4C, 0x01, 0xFE})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := c.Decode([]byte{0x00, 0x4C, 0x01, 0xFE}); err == nil {
+		t.Error("expected error for missing sync byte")
 	}
-	if resp.Metadata["sync_error"] != true {
-		t.Error("expected sync_error metadata for missing sync byte")
+}
+
+func TestEncodeRejectsOversizePayload(t *testing.T) {
+	c, _ := New().NewCodec("uart")
+	if _, err := c.Encode(&kernel.Request{Function: "write", Data: make([]byte, 9)}); err == nil {
+		t.Error("expected error for payload > 8 bytes")
+	}
+	if _, err := c.Encode(&kernel.Request{Function: "write", Data: make([]byte, 8)}); err != nil {
+		t.Errorf("8-byte payload should encode, got %v", err)
 	}
 }
 

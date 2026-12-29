@@ -51,3 +51,27 @@ func TestCANBridge_TransportBeforeStart(t *testing.T) {
 		t.Error("transport should not be alive before Start")
 	}
 }
+
+func TestCANFrameMarshalRoundTrip(t *testing.T) {
+	f := CANFrame{ID: 0x1ABCDE, Data: []byte{1, 2, 3, 4, 5, 6, 7, 8}, Ext: true}
+	raw, err := MarshalCANFrame(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) != CANFrameSize {
+		t.Fatalf("frame size = %d, want %d", len(raw), CANFrameSize)
+	}
+	got, err := UnmarshalCANFrame(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != f.ID || !got.Ext || string(got.Data) != string(f.Data) {
+		t.Errorf("round trip mismatch: %+v", got)
+	}
+	if _, err := MarshalCANFrame(CANFrame{Data: make([]byte, 9)}); err == nil {
+		t.Error("payload > 8 bytes must fail")
+	}
+	if _, err := UnmarshalCANFrame(raw[:10]); err == nil {
+		t.Error("short frame must fail")
+	}
+}

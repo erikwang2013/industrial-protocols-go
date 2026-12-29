@@ -44,11 +44,15 @@ func (c *cclinkieCodec) Encode(req *kernel.Request) ([]byte, error) {
 	}
 
 	station := uint16(1)
-	if v, ok := req.Metadata["station"].(float64); ok {
-		station = uint16(v)
+	if v, ok := req.Metadata["station"]; ok {
+		n, ok := kernel.ToUint(v)
+		if !ok || n > 0xFFFF {
+			return nil, fmt.Errorf("cclinkie: invalid station %v", v)
+		}
+		station = uint16(n)
 	}
-	if v, ok := req.Metadata["station"].(uint16); ok {
-		station = v
+	if len(req.Data) > 0xFFFF {
+		return nil, fmt.Errorf("cclinkie: data length %d exceeds 65535", len(req.Data))
 	}
 
 	hdr := make([]byte, 7)

@@ -20,5 +20,9 @@ Protokol serat optik Beckhoff Lightbus melalui jembatan gateway TCP.
 
 ```go
 driver, codec, err := lightbus.NewGatewayDriver("192.168.0.80:2008")
-handler, err := lightbus.ReadyHandler("192.168.0.80:2008")
+handler, closeFn, err := lightbus.ReadyHandler("192.168.0.80:2008")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

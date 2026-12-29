@@ -9,10 +9,10 @@ import (
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 )
 
-func TestNewCodecAcceptsAnyVariant(t *testing.T) {
-	for _, v := range []string{"cpci", "", "bogus"} {
-		if _, err := New().NewCodec(v); err != nil {
-			t.Errorf("NewCodec(%q) unexpected error: %v", v, err)
+func TestNewCodecRejectsUnknownVariant(t *testing.T) {
+	for _, v := range []string{"", "bogus", "pci"} {
+		if _, err := New().NewCodec(v); err == nil {
+			t.Errorf("NewCodec(%q) expected error", v)
 		}
 	}
 }
@@ -32,10 +32,10 @@ func TestCodecPassthroughBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(out, in) {
-		t.Errorf("Encode = %v, want %v", out, in)
+	if !bytes.Equal(out[4:], in) {
+		t.Errorf("Encode payload = %v, want %v", out[4:], in)
 	}
-	resp, err := c.Decode(in)
+	resp, err := c.Decode(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestCodecNilData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out != nil {
-		t.Errorf("Encode(nil data) = %v, want nil", out)
+	if len(out) != 4 || !bytes.Equal(out, []byte{0, 0, 0, 0}) {
+		t.Errorf("Encode(empty) = %v, want 4-byte zero offset header", out)
 	}
 }

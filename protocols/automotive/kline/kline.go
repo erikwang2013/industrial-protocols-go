@@ -26,8 +26,8 @@ type KLineProtocol struct{}
 func New() *KLineProtocol { return &KLineProtocol{} }
 
 func (p *KLineProtocol) Name() string       { return "kline" }
-func (p *KLineProtocol) Variants() []string  { return []string{"serial"} }
-func (p *KLineProtocol) DefaultPort() int    { return DefaultBaud }
+func (p *KLineProtocol) Variants() []string { return []string{"serial"} }
+func (p *KLineProtocol) DefaultPort() int   { return DefaultBaud }
 
 func (p *KLineProtocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "serial" {
@@ -41,11 +41,11 @@ type kLineCodec struct{}
 func (c *kLineCodec) Encode(req *kernel.Request) ([]byte, error) {
 	target := byte(0x33)
 	source := byte(0xF1)
-	if v, ok := req.Metadata["target"].(byte); ok {
-		target = v
+	if v, ok := kernel.ToUint(req.Metadata["target"]); ok {
+		target = byte(v)
 	}
-	if v, ok := req.Metadata["source"].(byte); ok {
-		source = v
+	if v, ok := kernel.ToUint(req.Metadata["source"]); ok {
+		source = byte(v)
 	}
 
 	var sid byte
@@ -118,7 +118,7 @@ func VerifyKeyResponse(resp []byte) bool {
 	if len(resp) < 2 {
 		return false
 	}
-	return resp[0] == byte(0xFF ^ KeyByte1) && resp[1] == byte(0xFF ^ KeyByte2)
+	return resp[0] == byte(0xFF^KeyByte1) && resp[1] == byte(0xFF^KeyByte2)
 }
 
 func checksum(data []byte) byte {

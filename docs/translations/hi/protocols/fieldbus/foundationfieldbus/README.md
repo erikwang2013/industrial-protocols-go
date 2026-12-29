@@ -20,5 +20,9 @@ Foundation Fieldbus H1/HSE TCP गेटवे ब्रिज के माध�
 
 ```go
 driver, codec, err := foundationfieldbus.NewGatewayDriver("192.168.0.20:2002")
-handler, err := foundationfieldbus.ReadyHandler("192.168.0.20:2002")
+handler, closeFn, err := foundationfieldbus.ReadyHandler("192.168.0.20:2002")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

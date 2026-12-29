@@ -3,6 +3,9 @@
 package pci
 
 import (
+	"encoding/binary"
+	"errors"
+	"os"
 	"testing"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
@@ -40,8 +43,8 @@ func TestCodecEncodeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(encoded) != 8 {
-		t.Errorf("expected 8 bytes, got %d", len(encoded))
+	if len(encoded) != 12 {
+		t.Errorf("expected 12 bytes (4-byte offset header + 8 data), got %d", len(encoded))
 	}
 
 	decoded, err := c.Decode(encoded)
@@ -60,7 +63,10 @@ func TestCodecEncodeRoundTrip(t *testing.T) {
 
 func TestCodecDecodeEmpty(t *testing.T) {
 	c := &pciCodec{}
-	resp, err := c.Decode([]byte{})
+	if _, err := c.Decode([]byte{}); err == nil {
+		t.Fatal("expected error for empty frame")
+	}
+	resp, err := c.Decode([]byte{0, 0, 0, 0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,23 +88,46 @@ func TestCodecEncodePreservesData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(encoded) != 256 {
-		t.Errorf("expected 256 bytes, got %d", len(encoded))
+	if len(encoded) != 260 {
+		t.Errorf("expected 260 bytes (4-byte header + 256 data), got %d", len(encoded))
 	}
 }
 
-func TestProtocolAllowsAnyVariant(t *testing.T) {
-	// The passthrough codec accepts any variant string since it just
-	// forwards raw bytes to the PCI config space.
+func TestCodecAddressOffset(t *testing.T) {
+	c := &pciCodec{}
+	encoded, err := c.Encode(&kernel.Request{Address: "0x10", Data: []byte{0xAA, 0x55}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if binary.BigEndian.Uint32(encoded[:4]) != 0x10 {
+		t.Errorf("offset header = 0x%X, want 0x10", binary.BigEndian.Uint32(encoded[:4]))
+	}
+	resp, err := c.Decode(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Address != "0x10" {
+		t.Errorf("decoded address = %q, want 0x10", resp.Address)
+	}
+	for _, addr := range []string{"xyz", "0x1000", "4096", "-1"} {
+		if _, err := c.Encode(&kernel.Request{Address: addr}); err == nil {
+			t.Errorf("expected error for address %q", addr)
+		}
+	}
+	if _, err := c.Encode(&kernel.Request{Address: "0xFFF", Data: []byte{1, 2}}); err == nil {
+		t.Error("expected error for range exceeding 4096 bytes")
+	}
+}
+
+func TestProtocolRejectsUnknownVariant(t *testing.T) {
 	p := New()
-	for _, v := range []string{"", "pci", "pcie", "any"} {
-		c, err := p.NewCodec(v)
-		if err != nil {
-			t.Errorf("NewCodec(%q) should not error: %v", v, err)
+	for _, v := range []string{"", "pcie", "any"} {
+		if _, err := p.NewCodec(v); err == nil {
+			t.Errorf("NewCodec(%q) should error", v)
 		}
-		if c == nil {
-			t.Errorf("NewCodec(%q) returned nil codec", v)
-		}
+	}
+	if _, err := p.NewCodec("pci"); err != nil {
+		t.Errorf("NewCodec(pci) returned error: %v", err)
 	}
 }
 
@@ -108,9 +137,17 @@ func TestPCIDriverInterface(t *testing.T) {
 }
 
 func TestNewPCIDriverMissingDevice(t *testing.T) {
-	// A non-existent BDF should produce an error.
+	// A non-existent BDF should produce an error or be skipped when the
+	// device/permission prevents opening it on this system.
 	_, err := NewPCIDriver("0000:ff:1f.7")
-	if err == nil {
-		t.Skip("unexpected success — device may exist on this system")
+	switch {
+	case err == nil:
+		t.Skip("device 0000:ff:1f.7 exists on this system")
+	case errors.Is(err, os.ErrNotExist):
+		t.Skipf("device 0000:ff:1f.7 not present: %v", err)
+	case errors.Is(err, os.ErrPermission):
+		t.Skipf("insufficient permission to open device: %v", err)
+	default:
+		t.Fatalf("unexpected error cause: %v", err)
 	}
 }

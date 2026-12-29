@@ -6,11 +6,14 @@ package canopen
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 	"github.com/erikwang2013/industrial-protocols-go/kernel/bridge"
 	"github.com/erikwang2013/industrial-protocols-go/kernel/pipeline"
+	"github.com/erikwang2013/industrial-protocols-go/kernel/transport"
 )
 
 // NewSocketCANDriver creates a CANopen codec paired with a SocketCAN bridge
@@ -20,29 +23,54 @@ func NewSocketCANDriver(iface string, nodeID byte) (bridge.Bridge, kernel.Codec,
 }
 
 // ReadyHandler returns a pipeline.Handler that starts the CAN bridge
-// and provides a simple request/response loop with a 5-second timeout.
-func ReadyHandler(iface string, nodeID byte) (pipeline.Handler, error) {
+// and provides a simple request/response loop with a 5-second timeout. The
+// returned close function stops the bridge and is safe to call more than once.
+func ReadyHandler(iface string, nodeID byte) (pipeline.Handler, func() error, error) {
 	b := bridge.NewCANBridge(iface)
 	c := &canopenCodec{nodeID: nodeID}
 	if err := b.Start(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tr := b.Transport()
-	return pipeline.Chain(
+	if tr == nil {
+		_ = b.Stop()
+		return nil, nil, fmt.Errorf("canopen: can bridge has no transport")
+	}
+	h := pipeline.Chain(
 		pipeline.Timeout(5 * time.Second),
 	)(func(ctx context.Context, req *kernel.Request) (*kernel.Response, error) {
-			raw, err := c.Encode(req)
-			if err != nil {
-				return nil, err
-			}
-				if _, err := tr.Write(raw); err != nil {
-				return nil, err
-			}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		raw, err := c.Encode(req)
+		if err != nil {
+			return nil, err
+		}
+		// Clear any previous deadline, then apply this context's deadline.
+		if err := transport.SetDeadline(tr, time.Time{}); err != nil {
+			return nil, err
+		}
+		if err := transport.DeadlineFromContext(ctx, tr); err != nil {
+			return nil, err
+		}
+		if _, err := tr.Write(raw); err != nil {
+			return nil, err
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		buf := make([]byte, 64)
-			n, err := tr.Read(buf)
-			if err != nil {
-				return nil, err
-			}
+		n, err := tr.Read(buf)
+		if err != nil {
+			return nil, err
+		}
 		return c.Decode(buf[:n])
-	}), nil
+	})
+	var once sync.Once
+	var closeErr error
+	closeFn := func() error {
+		once.Do(func() { closeErr = b.Stop() })
+		return closeErr
+	}
+	return h, closeFn, nil
 }

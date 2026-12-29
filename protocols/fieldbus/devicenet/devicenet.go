@@ -4,6 +4,7 @@ package devicenet
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 	"github.com/erikwang2013/industrial-protocols-go/kernel/bridge"
@@ -47,24 +48,23 @@ func (c *dnCodec) Encode(req *kernel.Request) ([]byte, error) {
 	switch req.Function {
 	case "open":
 		// Explicit connection open: Group 3, Message ID 6
-		id := uint32(0x80000000 | (uint32(c.macID) << 16))
-		return marshalCAN(bridge.CANFrame{
-			ID:   id,
+		return bridge.MarshalCANFrame(bridge.CANFrame{
+			ID:   uint32(c.macID) << 16,
 			Data: []byte{0x4B, 0x03, 0x01, 0x01, 0x01, 0x00},
 			Ext:  true,
-		}), nil
+		})
 
 	case "poll":
 		// Group 2 poll request (master to slave)
 		data := req.Data
 		if len(data) > 8 {
-			data = data[:8]
+			return nil, fmt.Errorf("devicenet: poll payload length %d exceeds 8 bytes", len(data))
 		}
 		// Pad to 8 bytes if shorter
 		padded := make([]byte, 8)
 		copy(padded, data)
 		id := uint32(0x400 | uint32(c.macID))
-		return marshalCAN(bridge.CANFrame{ID: id, Data: padded}), nil
+		return bridge.MarshalCANFrame(bridge.CANFrame{ID: id, Data: padded})
 
 	default:
 		return nil, fmt.Errorf("devicenet: unknown function %q", req.Function)
@@ -73,10 +73,10 @@ func (c *dnCodec) Encode(req *kernel.Request) ([]byte, error) {
 
 // Decode deserializes wire data into a kernel.Response.
 func (c *dnCodec) Decode(data []byte) (*kernel.Response, error) {
-	if len(data) < 8 {
-		return nil, fmt.Errorf("devicenet: frame too short")
+	f, err := bridge.UnmarshalCANFrame(data)
+	if err != nil {
+		return nil, fmt.Errorf("devicenet: %w", err)
 	}
-	f := unmarshalCAN(data)
 	return &kernel.Response{
 		Data:     f.Data,
 		Metadata: map[string]any{"can_id": f.ID, "ext": f.Ext},
@@ -89,35 +89,21 @@ type dnGatewayCodec struct{}
 
 // Encode serializes a request as a plain-text gateway command.
 func (c *dnGatewayCodec) Encode(req *kernel.Request) ([]byte, error) {
+	if err := kernel.ValidateToken(req.Function); err != nil {
+		return nil, err
+	}
+	if err := kernel.ValidateToken(req.Address); err != nil {
+		return nil, err
+	}
 	cmd := fmt.Sprintf("%s %x\n", req.Function, req.Data)
 	return []byte(cmd), nil
 }
 
 // Decode deserializes the gateway response.
 func (c *dnGatewayCodec) Decode(data []byte) (*kernel.Response, error) {
-	return &kernel.Response{Data: data}, nil
-}
-
-// marshalCAN serializes a CANFrame into an 8-byte wire format:
-// bytes 0-3: little-endian ID (bit 7 of byte 3 set if extended frame)
-// bytes 4-7: data
-func marshalCAN(f bridge.CANFrame) []byte {
-	buf := make([]byte, 8)
-	buf[0] = byte(f.ID)
-	buf[1] = byte(f.ID >> 8)
-	buf[2] = byte(f.ID >> 16)
-	buf[3] = byte(f.ID >> 24)
-	if f.Ext {
-		buf[3] |= 0x80
+	line := strings.TrimSpace(string(data))
+	if strings.HasPrefix(line, "ERROR") || strings.HasPrefix(line, "error") {
+		return nil, fmt.Errorf("devicenet: gateway error: %s", line)
 	}
-	copy(buf[4:], f.Data)
-	return buf
-}
-
-// unmarshalCAN deserializes an 8-byte wire format into a CANFrame.
-func unmarshalCAN(data []byte) bridge.CANFrame {
-	id := uint32(data[0]) | uint32(data[1])<<8 | uint32(data[2])<<16 | uint32(data[3])<<24
-	ext := data[3]&0x80 != 0
-	id &= 0x7FFFFFFF
-	return bridge.CANFrame{ID: id, Data: data[4:8], Ext: ext}
+	return &kernel.Response{Data: data}, nil
 }

@@ -20,5 +20,9 @@ PROFIBUS DP/PA प्रोटोकॉल TCP गेटवे ब्रिज �
 
 ```go
 driver, codec, err := profibus.NewGatewayDriver("192.168.0.50:2000")
-handler, err := profibus.ReadyHandler("192.168.0.50:2000")
+handler, closeFn, err := profibus.ReadyHandler("192.168.0.50:2000")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

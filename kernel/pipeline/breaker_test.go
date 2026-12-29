@@ -50,8 +50,57 @@ func TestCircuitBreaker_ResetsAfterCooldown(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 
 	_, err := wrapped(context.Background(), &kernel.Request{})
+	if errors.Is(err, kernel.ErrCircuitOpen) {
+		t.Errorf("after cooldown probe should reach handler, got %v", err)
+	}
 	if err == nil {
-		t.Log("breaker reset after cooldown")
+		t.Error("handler should have failed again")
+	}
+}
+
+func TestCircuitBreaker_HalfOpenSingleProbe(t *testing.T) {
+	cb := NewCircuitBreaker(1, 20*time.Millisecond)
+	block := make(chan struct{})
+	h := func(ctx context.Context, req *kernel.Request) (*kernel.Response, error) {
+		<-block
+		return &kernel.Response{}, nil
+	}
+	wrapped := Chain(cb.Middleware())(h)
+	cb.mu.Lock()
+	cb.open = true
+	cb.lastFailure = time.Now().Add(-time.Second)
+	cb.mu.Unlock()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := wrapped(context.Background(), &kernel.Request{})
+		done <- err
+	}()
+	// Wait until the probe is in flight.
+	deadline := time.Now().Add(time.Second)
+	for {
+		cb.mu.Lock()
+		probing := cb.probing
+		cb.mu.Unlock()
+		if probing {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("probe never started")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := wrapped(context.Background(), &kernel.Request{}); !errors.Is(err, kernel.ErrCircuitOpen) {
+		t.Errorf("second concurrent half-open request must be rejected, got %v", err)
+	}
+	close(block)
+	if err := <-done; err != nil {
+		t.Fatalf("probe should succeed: %v", err)
+	}
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	if cb.open {
+		t.Error("successful probe should close breaker")
 	}
 }
 

@@ -36,17 +36,17 @@ func TestEncodeFrameCycleMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// CAN wire format: ID(4) + data(4); FlexRay payload starts at byte 4.
-	cycle := binary.LittleEndian.Uint16(raw[4:6])
+	// can_frame wire format: ID(4) + DLC(1) + pad(3) + data(8); FlexRay payload starts at byte 8.
+	cycle := binary.LittleEndian.Uint16(raw[8:10])
 	if cycle != 42 {
 		t.Errorf("cycle = %d, want 42", cycle)
 	}
-	status := raw[6]
+	status := raw[10]
 	if status&0x80 == 0 {
 		t.Error("PPI flag (bit 7 of status byte) not set")
 	}
-	if raw[7] != 0x11 {
-		t.Errorf("first payload byte = 0x%02X, want 0x11", raw[7])
+	if raw[11] != 0x11 {
+		t.Errorf("first payload byte = 0x%02X, want 0x11", raw[11])
 	}
 }
 
@@ -56,24 +56,19 @@ func TestEncodeFrameNoPPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw[6]&0x80 != 0 {
+	if raw[10]&0x80 != 0 {
 		t.Error("PPI flag should be clear when metadata is absent")
 	}
 }
 
-func TestEncodeFrameTruncatesLongPayload(t *testing.T) {
+func TestEncodeFrameRejectsLongPayload(t *testing.T) {
 	c, _ := New().NewCodec("can")
 	big := make([]byte, 300)
 	for i := range big {
 		big[i] = byte(i)
 	}
-	raw, err := c.Encode(&kernel.Request{Function: "frame", Data: big})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Only the first 4 payload bytes are carried in the CAN frame.
-	if raw[7] != big[0] {
-		t.Errorf("first data byte = 0x%02X, want 0x%02X", raw[7], big[0])
+	if _, err := c.Encode(&kernel.Request{Function: "frame", Data: big}); err == nil {
+		t.Fatal("expected error for payload that does not fit the 8-byte CAN payload")
 	}
 }
 
@@ -118,11 +113,11 @@ func TestDecodeFrameMetadata(t *testing.T) {
 func TestDecodeSlotIDAndCycleMasks(t *testing.T) {
 	c, _ := New().NewCodec("can")
 	// slotID is 10 bits: 0x2AB fits; cycle is masked to 6 bits.
-	raw := marshalCAN(bridge.CANFrame{
-		ID:   uint32(0x01000000) | (uint32(0x2AB) << 10) | 0x3F,
-		Data: []byte{1, 2, 3, 4},
-		Ext:  true,
-	})
+	c2 := &flexrayCodec{slotID: 0x2AB, baseCycle: 0x3F}
+	raw, err := c2.Encode(&kernel.Request{Function: "frame"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp, err := c.Decode(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +150,7 @@ func TestDecodeSlotIDAndCycleMasks(t *testing.T) {
 
 func TestExtraDecodeShortBounds(t *testing.T) {
 	c, _ := New().NewCodec("can")
-	for _, n := range []int{0, 3, 4, 7} {
+	for _, n := range []int{0, 3, 4, 7, 15} {
 		if _, err := c.Decode(make([]byte, n)); err == nil {
 			t.Errorf("expected error for %d-byte frame", n)
 		}
@@ -164,7 +159,15 @@ func TestExtraDecodeShortBounds(t *testing.T) {
 
 func TestMarshalCANExtFlag(t *testing.T) {
 	// ID with the extended bit set is masked on unmarshal, flag preserved.
-	f := unmarshalCAN(marshalCAN(bridge.CANFrame{ID: 0x1FFFFFFF, Data: []byte{1, 2, 3, 4}, Ext: true}))
+	orig := bridge.CANFrame{ID: 0x1FFFFFFF, Data: []byte{1, 2, 3, 4}, Ext: true}
+	buf, err := bridge.MarshalCANFrame(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := bridge.UnmarshalCANFrame(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !f.Ext {
 		t.Error("ext flag lost in round trip")
 	}
@@ -174,11 +177,29 @@ func TestMarshalCANExtFlag(t *testing.T) {
 }
 
 func TestMarshalCANNonExt(t *testing.T) {
-	f := unmarshalCAN(marshalCAN(bridge.CANFrame{ID: 0x1234567, Data: []byte{9, 8, 7, 6}}))
+	orig := bridge.CANFrame{ID: 0x1234567, Data: []byte{9, 8, 7, 6}}
+	buf, err := bridge.MarshalCANFrame(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := bridge.UnmarshalCANFrame(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if f.Ext {
 		t.Error("ext flag should be false for standard frame")
 	}
 	if f.ID != 0x1234567 {
 		t.Errorf("id = 0x%08X, want 0x1234567", f.ID)
+	}
+}
+
+func TestReadyHandlerBadInterface(t *testing.T) {
+	h, closeFn, err := ReadyHandler("no-such-can0")
+	if err == nil {
+		t.Skip("interface unexpectedly exists")
+	}
+	if h != nil || closeFn != nil {
+		t.Error("expected nil handler and closeFn on start failure")
 	}
 }

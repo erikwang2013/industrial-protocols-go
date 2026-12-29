@@ -5,6 +5,7 @@ package modbus
 import (
 	"encoding/binary"
 	"fmt"
+	"strconv"
 	"sync"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
@@ -48,7 +49,13 @@ func NewCodec(variant string) (*modbusCodec, error) {
 
 // Encode serializes a kernel.Request into a Modbus frame.
 func (c *modbusCodec) Encode(req *kernel.Request) ([]byte, error) {
-	mr := c.toModbusReq(req)
+	mr, err := c.toModbusReq(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateReq(mr); err != nil {
+		return nil, err
+	}
 	switch c.variant {
 	case "tcp":
 		return c.encodeTCP(mr), nil
@@ -81,15 +88,24 @@ type modbusRequest struct {
 }
 
 // toModbusReq converts a kernel.Request to a modbusRequest.
-func (c *modbusCodec) toModbusReq(req *kernel.Request) modbusRequest {
+func (c *modbusCodec) toModbusReq(req *kernel.Request) (modbusRequest, error) {
+	addr, err := parseAddr(req.Address)
+	if err != nil {
+		return modbusRequest{}, err
+	}
+	if req.Count < 0 || req.Count > 0xFFFF {
+		return modbusRequest{}, fmt.Errorf("modbus: count %d out of range", req.Count)
+	}
 	mr := modbusRequest{
-		address: parseAddr(req.Address),
+		address: addr,
 		count:   uint16(req.Count),
 		data:    req.Data,
 	}
-	if uid, ok := req.Metadata["unit_id"].(byte); ok {
-		mr.unitID = uid
-	} else if uid, ok := req.Metadata["unit_id"].(float64); ok {
+	if v, ok := req.Metadata["unit_id"]; ok {
+		uid, ok := kernel.ToUint(v)
+		if !ok || uid > 0xFF {
+			return modbusRequest{}, fmt.Errorf("modbus: invalid unit_id %v", v)
+		}
 		mr.unitID = byte(uid)
 	}
 	switch req.Function {
@@ -108,16 +124,51 @@ func (c *modbusCodec) toModbusReq(req *kernel.Request) modbusRequest {
 	case "write_multiple_registers":
 		mr.function = 16
 	default:
-		mr.function = 3
+		return modbusRequest{}, fmt.Errorf("modbus: unknown function %q", req.Function)
 	}
-	return mr
+	return mr, nil
 }
 
-// parseAddr parses a string address to uint16.
-func parseAddr(s string) uint16 {
-	var addr uint32
-	fmt.Sscanf(s, "%d", &addr)
-	return uint16(addr)
+// validateReq enforces Modbus PDU size limits before encoding.
+func validateReq(mr modbusRequest) error {
+	switch mr.function {
+	case 1, 2:
+		if mr.count < 1 || mr.count > 2000 {
+			return fmt.Errorf("modbus: coil count %d out of range 1..2000", mr.count)
+		}
+	case 3, 4:
+		if mr.count < 1 || mr.count > 125 {
+			return fmt.Errorf("modbus: register count %d out of range 1..125", mr.count)
+		}
+	case 5:
+		if len(mr.data) < 1 {
+			return fmt.Errorf("modbus: write_single_coil requires data")
+		}
+	case 6:
+		if len(mr.data) < 2 {
+			return fmt.Errorf("modbus: write_single_register requires 2 data bytes")
+		}
+	case 16:
+		if len(mr.data) == 0 || len(mr.data)%2 != 0 {
+			return fmt.Errorf("modbus: write_multiple_registers data must be non-empty and even length")
+		}
+		if len(mr.data) > 246 {
+			return fmt.Errorf("modbus: write_multiple_registers byte count %d exceeds 246", len(mr.data))
+		}
+		if mr.count != 0 && int(mr.count) != len(mr.data)/2 {
+			return fmt.Errorf("modbus: write_multiple_registers count %d does not match %d data bytes", mr.count, len(mr.data))
+		}
+	}
+	return nil
+}
+
+// parseAddr parses a decimal string address to uint16.
+func parseAddr(s string) (uint16, error) {
+	v, err := strconv.ParseUint(s, 10, 16)
+	if err != nil {
+		return 0, fmt.Errorf("%w: modbus: invalid address %q", kernel.ErrInvalidAddress, s)
+	}
+	return uint16(v), nil
 }
 
 // encodeTCP builds a Modbus TCP frame (MBAP header + PDU).
@@ -140,6 +191,9 @@ func (c *modbusCodec) encodeTCP(mr modbusRequest) []byte {
 func (c *modbusCodec) decodeTCP(data []byte) (*kernel.Response, error) {
 	if len(data) < 9 {
 		return nil, fmt.Errorf("modbus: tcp frame too short (%d bytes)", len(data))
+	}
+	if pid := binary.BigEndian.Uint16(data[2:4]); pid != 0 {
+		return nil, fmt.Errorf("modbus: unexpected protocol id %d", pid)
 	}
 	length := binary.BigEndian.Uint16(data[4:6])
 	// length counts unit ID + PDU bytes; extract just the PDU.
@@ -230,6 +284,7 @@ func (c *modbusCodec) decodePDU(pdu []byte) (*kernel.Response, error) {
 			Raw:     pdu,
 		}
 	}
+	meta := map[string]any{"function_code": int(fn)}
 	switch fn {
 	case 1, 2, 3, 4:
 		if len(pdu) < 3 {
@@ -239,13 +294,11 @@ func (c *modbusCodec) decodePDU(pdu []byte) (*kernel.Response, error) {
 		if 2+n > len(pdu) {
 			return nil, fmt.Errorf("modbus: byte count %d exceeds PDU length %d", n, len(pdu))
 		}
-		return &kernel.Response{Address: "0", Data: pdu[2 : 2+n]}, nil
-	case 5, 6:
-		return &kernel.Response{Address: "0"}, nil
-	case 16:
-		return &kernel.Response{Address: "0"}, nil
+		return &kernel.Response{Address: "0", Data: pdu[2 : 2+n], Metadata: meta}, nil
+	case 5, 6, 16:
+		return &kernel.Response{Address: "0", Metadata: meta}, nil
 	default:
-		return &kernel.Response{Data: pdu}, nil
+		return &kernel.Response{Data: pdu, Metadata: meta}, nil
 	}
 }
 
@@ -268,17 +321,4 @@ func modbusException(code byte) string {
 }
 
 // crc16 computes the Modbus CRC-16 over the given data.
-func crc16(data []byte) uint16 {
-	var crc uint16 = 0xFFFF
-	for _, b := range data {
-		crc ^= uint16(b)
-		for i := 0; i < 8; i++ {
-			if crc&1 != 0 {
-				crc = (crc >> 1) ^ 0xA001
-			} else {
-				crc >>= 1
-			}
-		}
-	}
-	return crc
-}
+func crc16(data []byte) uint16 { return kernel.CRC16Modbus(data) }

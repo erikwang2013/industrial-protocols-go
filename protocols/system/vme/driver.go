@@ -22,6 +22,9 @@ type VMEDriver struct {
 // NewVMEDriver opens the procfs device node for the given VME slot.
 // Requires root privileges and the vme_tsi148 kernel module loaded.
 func NewVMEDriver(slot int) (*VMEDriver, error) {
+	if slot < 0 || slot > 20 {
+		return nil, fmt.Errorf("vme: slot %d out of range (0-20)", slot)
+	}
 	path := fmt.Sprintf("/proc/vme/%d", slot)
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
@@ -30,9 +33,10 @@ func NewVMEDriver(slot int) (*VMEDriver, error) {
 	return &VMEDriver{dev: f, slot: fmt.Sprint(slot)}, nil
 }
 
-// Transport returns a PipeTransport backed by the VME procfs file.
+// Transport returns a SerialTransport backed by the VME procfs file.
 func (d *VMEDriver) Transport() transport.Transport {
-	return transport.NewPipeTransport(d.dev, d.dev, d.slot)
+	tr, _ := transport.NewSerial(d.dev, d.slot)
+	return tr
 }
 
 // Close closes the VME procfs file.

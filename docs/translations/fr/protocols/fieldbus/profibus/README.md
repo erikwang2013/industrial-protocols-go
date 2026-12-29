@@ -20,5 +20,9 @@ Protocole PROFIBUS DP/PA via pont passerelle TCP.
 
 ```go
 driver, codec, err := profibus.NewGatewayDriver("192.168.0.50:2000")
-handler, err := profibus.ReadyHandler("192.168.0.50:2000")
+handler, closeFn, err := profibus.ReadyHandler("192.168.0.50:2000")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

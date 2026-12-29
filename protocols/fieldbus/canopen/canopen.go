@@ -3,7 +3,6 @@
 package canopen
 
 import (
-	"encoding/binary"
 	"fmt"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
@@ -52,44 +51,52 @@ func (c *canopenCodec) Encode(req *kernel.Request) ([]byte, error) {
 	switch req.Function {
 	case "sdo_read":
 		index, sub := c.getSDOAddr(req)
-		f := bridge.CANFrame{
+		return bridge.MarshalCANFrame(bridge.CANFrame{
 			ID:   0x600 + uint32(c.nodeID),
 			Data: []byte{0x40, byte(index), byte(index >> 8), sub, 0, 0, 0, 0},
-		}
-		return marshalCAN(f), nil
+		})
 
 	case "sdo_write":
 		index, sub := c.getSDOAddr(req)
-		data := req.Data
-		if len(data) > 4 {
-			data = data[:4]
+		var cmd byte
+		switch len(req.Data) {
+		case 1:
+			cmd = 0x2F
+		case 2:
+			cmd = 0x2B
+		case 3:
+			cmd = 0x27
+		case 4:
+			cmd = 0x23
+		default:
+			return nil, fmt.Errorf("canopen: unsupported SDO write length %d", len(req.Data))
 		}
 		f := bridge.CANFrame{
 			ID:   0x600 + uint32(c.nodeID),
-			Data: []byte{0x23, byte(index), byte(index >> 8), sub, 0, 0, 0, 0},
+			Data: []byte{cmd, byte(index), byte(index >> 8), sub, 0, 0, 0, 0},
 		}
-		copy(f.Data[4:], data)
-		return marshalCAN(f), nil
+		copy(f.Data[4:], req.Data)
+		return bridge.MarshalCANFrame(f)
 
 	case "nmt_start":
-		return marshalCAN(bridge.CANFrame{
+		return bridge.MarshalCANFrame(bridge.CANFrame{
 			ID: 0x000, Data: []byte{0x01, c.nodeID},
-		}), nil
+		})
 
 	case "nmt_stop":
-		return marshalCAN(bridge.CANFrame{
+		return bridge.MarshalCANFrame(bridge.CANFrame{
 			ID: 0x000, Data: []byte{0x02, c.nodeID},
-		}), nil
+		})
 
 	case "nmt_reset":
-		return marshalCAN(bridge.CANFrame{
+		return bridge.MarshalCANFrame(bridge.CANFrame{
 			ID: 0x000, Data: []byte{0x82, c.nodeID},
-		}), nil
+		})
 
 	case "heartbeat":
-		return marshalCAN(bridge.CANFrame{
+		return bridge.MarshalCANFrame(bridge.CANFrame{
 			ID: 0x700 + uint32(c.nodeID), Data: []byte{0x05},
-		}), nil
+		})
 
 	default:
 		return nil, fmt.Errorf("canopen: unknown function %q", req.Function)
@@ -98,21 +105,34 @@ func (c *canopenCodec) Encode(req *kernel.Request) ([]byte, error) {
 
 // Decode deserializes a CAN frame into a kernel.Response.
 func (c *canopenCodec) Decode(data []byte) (*kernel.Response, error) {
-	if len(data) < 8 { // 线格式固定 8 字节：4 字节 ID + 4 字节数据
-		return nil, fmt.Errorf("canopen: frame too short (%d bytes)", len(data))
+	f, err := bridge.UnmarshalCANFrame(data)
+	if err != nil {
+		return nil, fmt.Errorf("canopen: %w", err)
 	}
-	f := unmarshalCAN(data)
 	meta := map[string]any{
 		"can_id": f.ID,
 		"ext":    f.Ext,
 	}
 	if f.ID == 0x700+uint32(c.nodeID) {
-		meta["type"] = "bootup"
+		state := "unknown"
+		if len(f.Data) > 0 {
+			switch f.Data[0] {
+			case 0x00:
+				state = "bootup"
+			case 0x04:
+				state = "stopped"
+			case 0x05:
+				state = "operational"
+			case 0x7F:
+				state = "pre-operational"
+			}
+		}
+		meta["type"] = state
 	}
 	if len(f.Data) > 0 && f.Data[0] == 0x80 {
 		code := fmt.Sprintf("%X", f.Data)
-		if len(f.Data) > 4 {
-			code = fmt.Sprintf("%X", f.Data[4:])
+		if len(f.Data) >= 8 {
+			code = fmt.Sprintf("%X", f.Data[4:8])
 		}
 		return nil, &kernel.ProtocolError{
 			Code:    code,
@@ -127,32 +147,15 @@ func (c *canopenCodec) Decode(data []byte) (*kernel.Response, error) {
 func (c *canopenCodec) getSDOAddr(req *kernel.Request) (uint16, byte) {
 	var index uint16 = 0x1000
 	var sub byte
-	if v, ok := req.Metadata["index"].(float64); ok {
-		index = uint16(v)
+	if v, ok := req.Metadata["index"]; ok {
+		if u, ok := kernel.ToUint(v); ok {
+			index = uint16(u)
+		}
 	}
-	if v, ok := req.Metadata["sub"].(float64); ok {
-		sub = byte(v)
+	if v, ok := req.Metadata["sub"]; ok {
+		if u, ok := kernel.ToUint(v); ok {
+			sub = byte(u)
+		}
 	}
 	return index, sub
-}
-
-// marshalCAN serializes a CANFrame into an 8-byte wire format:
-// bytes 0-3: little-endian ID (bit 7 of byte 3 set if extended frame)
-// bytes 4-7: data (up to 4 bytes for now)
-func marshalCAN(f bridge.CANFrame) []byte {
-	buf := make([]byte, 8)
-	binary.LittleEndian.PutUint32(buf[0:4], f.ID)
-	if f.Ext {
-		buf[3] |= 0x80
-	}
-	copy(buf[4:], f.Data)
-	return buf
-}
-
-// unmarshalCAN deserializes an 8-byte wire format into a CANFrame.
-func unmarshalCAN(data []byte) bridge.CANFrame {
-	id := binary.LittleEndian.Uint32(data[0:4])
-	ext := data[3]&0x80 != 0
-	id &= 0x7FFFFFFF
-	return bridge.CANFrame{ID: id, Data: data[4:8], Ext: ext}
 }

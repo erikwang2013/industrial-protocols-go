@@ -20,10 +20,10 @@ const (
 
 type DaliProtocol struct{}
 
-func New() *DaliProtocol                         { return &DaliProtocol{} }
-func (p *DaliProtocol) Name() string             { return "dali" }
-func (p *DaliProtocol) Variants() []string       { return []string{"serial"} }
-func (p *DaliProtocol) DefaultPort() int         { return 0 }
+func New() *DaliProtocol                   { return &DaliProtocol{} }
+func (p *DaliProtocol) Name() string       { return "dali" }
+func (p *DaliProtocol) Variants() []string { return []string{"serial"} }
+func (p *DaliProtocol) DefaultPort() int   { return 0 }
 
 func (p *DaliProtocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "serial" {

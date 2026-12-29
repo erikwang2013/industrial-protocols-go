@@ -75,18 +75,18 @@ func TestEncodeFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(data) != 8 {
-		t.Fatalf("expected 8 bytes, got %d", len(data))
+	if len(data) != 16 {
+		t.Fatalf("expected 16 bytes, got %d", len(data))
 	}
 	// Slot 1, cycle 5: CAN ID upper bits should have 0x01 (slot) and 0x05 (cycle)
 	// ID = 0x01000000 | (1 << 10) | 5 = 0x01000405
 	// Little-endian: 05 04 00 81 (with extended frame flag on byte 3)
-	if data[4] != 0x05 || data[5] != 0x00 {
+	if data[8] != 0x05 || data[9] != 0x00 {
 		t.Logf("frame data bytes: %X", data)
 	}
 }
 
-func TestEncodeFrameTruncate(t *testing.T) {
+func TestEncodeFrameRejectsOversizedPayload(t *testing.T) {
 	c, err := New().NewCodec("can")
 	if err != nil {
 		t.Fatal(err)
@@ -99,12 +99,8 @@ func TestEncodeFrameTruncate(t *testing.T) {
 		Function: "frame",
 		Data:     bigPayload,
 	}
-	data, err := c.Encode(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(data) != 8 {
-		t.Fatalf("expected 8 bytes, got %d", len(data))
+	if _, err := c.Encode(req); err == nil {
+		t.Fatal("expected error for payload that does not fit the CAN frame")
 	}
 }
 
@@ -117,12 +113,12 @@ func TestEncodeStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(data) != 8 {
-		t.Fatalf("expected 8 bytes, got %d", len(data))
+	if len(data) != 16 {
+		t.Fatalf("expected 16 bytes, got %d", len(data))
 	}
 	// Status request: data bytes contain slot/cycle info
-	if data[4] != 1 { // slot ID
-		t.Errorf("expected slot 1 in status, got %d", data[4])
+	if data[8] != 1 { // slot ID
+		t.Errorf("expected slot 1 in status, got %d", data[8])
 	}
 }
 
@@ -142,11 +138,17 @@ func TestDecodeFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := marshalCAN(bridge.CANFrame{
+	fr := []byte{0x05, 0x00, 0x80, 0x42}
+	crc := crc16(fr)
+	fr = append(fr, byte(crc), byte(crc>>8))
+	f, err := bridge.MarshalCANFrame(bridge.CANFrame{
 		ID:   0x01000405,
-		Data: []byte{0x05, 0x00, 0x80, 0x42},
+		Data: fr,
 		Ext:  true,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp, err := c.Decode(f)
 	if err != nil {
 		t.Fatal(err)
@@ -156,6 +158,9 @@ func TestDecodeFrame(t *testing.T) {
 	}
 	if resp.Metadata["cycle"].(uint16) != 5 {
 		t.Errorf("expected cycle 5, got %d", resp.Metadata["cycle"])
+	}
+	if string(resp.Data) != "\x42" {
+		t.Errorf("payload = % X, want 42", resp.Data)
 	}
 }
 
@@ -176,10 +181,16 @@ func TestMarshalRoundTrip(t *testing.T) {
 		Data: []byte{0x05, 0x00, 0x80, 0x42},
 		Ext:  true,
 	}
-	buf := marshalCAN(orig)
-	restored := unmarshalCAN(buf)
-	if restored.ID != orig.ID&0x7FFFFFFF {
-		t.Errorf("ID mismatch: %x vs %x", restored.ID, orig.ID&0x7FFFFFFF)
+	buf, err := bridge.MarshalCANFrame(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := bridge.UnmarshalCANFrame(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.ID != orig.ID&0x1FFFFFFF {
+		t.Errorf("ID mismatch: %x vs %x", restored.ID, orig.ID&0x1FFFFFFF)
 	}
 	if !restored.Ext {
 		t.Error("expected extended frame flag")
@@ -188,6 +199,48 @@ func TestMarshalRoundTrip(t *testing.T) {
 		if restored.Data[i] != orig.Data[i] {
 			t.Errorf("data byte %d mismatch: %x vs %x", i, restored.Data[i], orig.Data[i])
 		}
+	}
+}
+
+func TestDecodeFrameRejectsBadCRC(t *testing.T) {
+	c, _ := New().NewCodec("can")
+	fr := []byte{0x05, 0x00, 0x80, 0x42, 0x00, 0x00}
+	f, err := bridge.MarshalCANFrame(bridge.CANFrame{ID: 0x01000405, Data: fr, Ext: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Decode(f); err == nil {
+		t.Error("expected CRC error")
+	}
+}
+
+func TestDecodeFrameRejectsShortPayload(t *testing.T) {
+	c, _ := New().NewCodec("can")
+	f, err := bridge.MarshalCANFrame(bridge.CANFrame{ID: 0x01000405, Data: []byte{1, 2, 3, 4}, Ext: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Decode(f); err == nil {
+		t.Error("expected short payload error")
+	}
+}
+
+func TestEncodeDecodeFullPayloadRoundTrip(t *testing.T) {
+	c, _ := New().NewCodec("can")
+	raw, err := c.Encode(&kernel.Request{
+		Function: "frame",
+		Data:     []byte{0xAA, 0xBB, 0xCC},
+		Metadata: map[string]any{"cycle": float64(3)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(resp.Data) != "\xAA\xBB\xCC" {
+		t.Errorf("payload = % X, want AA BB CC", resp.Data)
 	}
 }
 

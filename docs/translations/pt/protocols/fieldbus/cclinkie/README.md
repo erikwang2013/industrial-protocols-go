@@ -20,5 +20,9 @@ Protocolo CC-Link IE Field via ponte de gateway TCP.
 
 ```go
 driver, codec, err := cclinkie.NewGatewayDriver("192.168.3.40:2005")
-handler, err := cclinkie.ReadyHandler("192.168.3.40:2005")
+handler, closeFn, err := cclinkie.ReadyHandler("192.168.3.40:2005")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

@@ -16,10 +16,9 @@ func TestParseHexVectors(t *testing.T) {
 		{"0102", []byte{0x01, 0x02}},
 		{"0x0102", []byte{0x01, 0x02}},
 		{"01 02", []byte{0x01, 0x02}},
-		{"F", []byte{0x0F}},
 	}
 	for _, tt := range tests {
-		got, err := parseHex(tt.in)
+		got, err := kernel.ParseHex(tt.in)
 		if err != nil {
 			t.Errorf("parseHex(%q) error: %v", tt.in, err)
 			continue
@@ -31,14 +30,34 @@ func TestParseHexVectors(t *testing.T) {
 }
 
 func TestParseHexEmpty(t *testing.T) {
-	if _, err := parseHex(""); err == nil {
+	if _, err := kernel.ParseHex(""); err == nil {
 		t.Error("expected error for empty input")
 	}
 }
 
 func TestParseHexInvalid(t *testing.T) {
-	if _, err := parseHex("NOPE"); err == nil {
+	if _, err := kernel.ParseHex("NOPE"); err == nil {
 		t.Error("expected error for invalid hex")
+	}
+	if _, err := kernel.ParseHex("F"); err == nil {
+		t.Error("expected error for odd-length hex")
+	}
+}
+
+func TestEncodeRejectsTokenInjection(t *testing.T) {
+	c, _ := New().NewCodec("wireless")
+	if _, err := c.Encode(&kernel.Request{Function: "read", Address: "TAG07\r\nscan"}); err == nil {
+		t.Error("expected error for invalid address token")
+	}
+	if _, err := c.Encode(&kernel.Request{Function: "scan "}); err == nil {
+		t.Error("expected error for invalid function token")
+	}
+}
+
+func TestDecodeErrorLine(t *testing.T) {
+	c, _ := New().NewCodec("wireless")
+	if _, err := c.Decode([]byte("error: no route")); err == nil {
+		t.Error("expected error for error line")
 	}
 }
 

@@ -67,8 +67,11 @@ func TestBackoffFuncs(t *testing.T) {
 	}
 
 	jit := JitterBackoff(2 * time.Millisecond)
-	if got := jit(2); got != 6*time.Millisecond {
-		t.Errorf("JitterBackoff(2ms)(2) = %v, want 6ms", got)
+	for i := 0; i < 20; i++ {
+		got := jit(2)
+		if got < 2*time.Millisecond || got >= 6*time.Millisecond {
+			t.Errorf("JitterBackoff(2ms)(2) = %v, want in [2ms, 6ms)", got)
+		}
 	}
 }
 
@@ -82,8 +85,31 @@ func TestRetry_ZeroAttempts(t *testing.T) {
 	if _, err := wrapped(context.Background(), &kernel.Request{}); !errors.Is(err, kernel.ErrRetryExhausted) {
 		t.Errorf("expected ErrRetryExhausted, got %v", err)
 	}
-	if calls != 0 {
-		t.Errorf("handler should not be called with maxAttempts=0, got %d calls", calls)
+	if calls != 1 {
+		t.Errorf("maxAttempts=0 should behave as 1 attempt, got %d calls", calls)
+	}
+}
+
+func TestRetry_WrapsLastErrorAndSkipsNonRetryable(t *testing.T) {
+	sentinel := errors.New("boom")
+	alwaysFail := func(ctx context.Context, req *kernel.Request) (*kernel.Response, error) {
+		return nil, sentinel
+	}
+	wrapped := Chain(Retry(2, nil))(alwaysFail)
+	_, err := wrapped(context.Background(), &kernel.Request{})
+	if !errors.Is(err, kernel.ErrRetryExhausted) || !errors.Is(err, sentinel) {
+		t.Errorf("expected both ErrRetryExhausted and last error, got %v", err)
+	}
+
+	calls := 0
+	invalid := func(ctx context.Context, req *kernel.Request) (*kernel.Response, error) {
+		calls++
+		return nil, kernel.ErrInvalidAddress
+	}
+	wrapped = Chain(Retry(3, nil))(invalid)
+	_, err = wrapped(context.Background(), &kernel.Request{})
+	if !errors.Is(err, kernel.ErrInvalidAddress) || calls != 1 {
+		t.Errorf("non-retryable error should fail once, calls=%d err=%v", calls, err)
 	}
 }
 

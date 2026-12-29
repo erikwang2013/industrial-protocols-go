@@ -5,6 +5,7 @@ package hartip
 import (
 	"encoding/binary"
 	"fmt"
+	"sync"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 	hart "github.com/erikwang2013/industrial-protocols-go/protocols/fieldbus/hart"
@@ -12,8 +13,8 @@ import (
 
 type HartIPProtocol struct{}
 
-func New() *HartIPProtocol                { return &HartIPProtocol{} }
-func (p *HartIPProtocol) Name() string    { return "hartip" }
+func New() *HartIPProtocol                   { return &HartIPProtocol{} }
+func (p *HartIPProtocol) Name() string       { return "hartip" }
 func (p *HartIPProtocol) Variants() []string { return []string{"tcp", "udp"} }
 func (p *HartIPProtocol) DefaultPort() int   { return 5094 }
 
@@ -26,6 +27,9 @@ func (p *HartIPProtocol) NewCodec(v string) (kernel.Codec, error) {
 
 type hartIPCodec struct {
 	hartProto kernel.Protocol
+	mu        sync.Mutex
+	msgID     uint16
+	seq       uint16
 }
 
 func (c *hartIPCodec) Encode(req *kernel.Request) ([]byte, error) {
@@ -48,10 +52,16 @@ func (c *hartIPCodec) Encode(req *kernel.Request) ([]byte, error) {
 	}
 	hartPayload := hartFrame[delimIdx:]
 
-	// HART-IP header (6 bytes) + length (2 bytes)
+	// HART-IP header: version(1) + msgType(1) + msgID(2) + seq(2) + length(2)
 	hdr := make([]byte, 8)
 	hdr[0] = 1 // version
 	hdr[1] = 0 // message type: request
+	c.mu.Lock()
+	c.msgID++
+	c.seq++
+	binary.BigEndian.PutUint16(hdr[2:4], c.msgID)
+	binary.BigEndian.PutUint16(hdr[4:6], c.seq)
+	c.mu.Unlock()
 	binary.BigEndian.PutUint16(hdr[6:8], uint16(len(hartPayload)))
 
 	result := append(hdr, hartPayload...)
@@ -61,6 +71,12 @@ func (c *hartIPCodec) Encode(req *kernel.Request) ([]byte, error) {
 func (c *hartIPCodec) Decode(data []byte) (*kernel.Response, error) {
 	if len(data) < 8 {
 		return nil, fmt.Errorf("hartip: frame too short (%d bytes)", len(data))
+	}
+	if data[0] != 1 {
+		return nil, fmt.Errorf("hartip: unsupported version %d", data[0])
+	}
+	if data[1] != 1 {
+		return nil, fmt.Errorf("hartip: unexpected message type %d (want response 1)", data[1])
 	}
 	length := int(binary.BigEndian.Uint16(data[6:8]))
 	if len(data) < 8+length {
@@ -73,5 +89,16 @@ func (c *hartIPCodec) Decode(data []byte) (*kernel.Response, error) {
 	}
 	// Add preamble for the HART decoder
 	payload := append([]byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, data[8:8+length]...)
-	return hartCodec.Decode(payload)
+	resp, err := hartCodec.Decode(payload)
+	if err != nil {
+		return nil, err
+	}
+	if resp.Metadata == nil {
+		resp.Metadata = map[string]any{}
+	}
+	resp.Metadata["version"] = int(data[0])
+	resp.Metadata["msg_type"] = int(data[1])
+	resp.Metadata["msg_id"] = binary.BigEndian.Uint16(data[2:4])
+	resp.Metadata["seq"] = binary.BigEndian.Uint16(data[4:6])
+	return resp, nil
 }

@@ -18,8 +18,8 @@ func TestExtraEncodeWithData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(raw) != "aout 1 0a0b\r\n" {
-		t.Errorf("Encode = %q, want %q", raw, "aout 1 0a0b\r\n")
+	if string(raw) != "aout 1 0A0B\r\n" {
+		t.Errorf("Encode = %q, want %q", raw, "aout 1 0A0B\r\n")
 	}
 }
 
@@ -43,5 +43,22 @@ func TestExtraDecodePassthrough(t *testing.T) {
 	}
 	if string(resp.Data) != string(in) {
 		t.Errorf("data = %q, want %q", resp.Data, in)
+	}
+}
+
+func TestExtraEncodeRejectsTokenInjection(t *testing.T) {
+	c, _ := New().NewCodec("gateway")
+	if _, err := c.Encode(&kernel.Request{Function: "aout", Address: "1\r\nstatus 0"}); err == nil {
+		t.Error("expected error for invalid address token")
+	}
+	if _, err := c.Encode(&kernel.Request{Function: "status\n", Address: "1"}); err == nil {
+		t.Error("expected error for invalid function token")
+	}
+}
+
+func TestExtraDecodeErrorLine(t *testing.T) {
+	c, _ := New().NewCodec("gateway")
+	if _, err := c.Decode([]byte("ERROR: slave missing")); err == nil {
+		t.Error("expected error for ERROR line")
 	}
 }

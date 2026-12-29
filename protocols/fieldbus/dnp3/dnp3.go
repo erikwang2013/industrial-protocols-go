@@ -5,6 +5,7 @@ package dnp3
 import (
 	"encoding/binary"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 )
@@ -23,19 +24,23 @@ const (
 
 type DNP3Protocol struct{}
 
-func New() *DNP3Protocol                        { return &DNP3Protocol{} }
-func (p *DNP3Protocol) Name() string            { return "dnp3" }
-func (p *DNP3Protocol) Variants() []string      { return []string{"serial", "tcp"} }
-func (p *DNP3Protocol) DefaultPort() int        { return 20000 }
+func New() *DNP3Protocol                   { return &DNP3Protocol{} }
+func (p *DNP3Protocol) Name() string       { return "dnp3" }
+func (p *DNP3Protocol) Variants() []string { return []string{"serial", "tcp"} }
+func (p *DNP3Protocol) DefaultPort() int   { return 20000 }
 
 func (p *DNP3Protocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "tcp" && v != "serial" {
 		return nil, fmt.Errorf("dnp3: unsupported variant %q", v)
 	}
-	return &dnp3Codec{seq: 0}, nil
+	return &dnp3Codec{}, nil
 }
 
-type dnp3Codec struct{ seq byte }
+type dnp3Codec struct{ seq atomic.Uint32 }
+
+func (c *dnp3Codec) nextSeq() byte {
+	return byte(c.seq.Add(1) & 0x3F)
+}
 
 func (c *dnp3Codec) Encode(req *kernel.Request) ([]byte, error) {
 	switch req.Function {
@@ -62,23 +67,23 @@ func (c *dnp3Codec) Decode(data []byte) (*kernel.Response, error) {
 }
 
 func (c *dnp3Codec) encodeAppLayer(funcCode byte) ([]byte, error) {
-	c.seq++
+	seq := c.nextSeq()
 	// APDU: Control(1) + Function(1)
-	apdu := []byte{(c.seq & 0x3F) | FIR | FIN, funcCode}
+	apdu := []byte{seq | FIR | FIN, funcCode}
 	return c.wrapTPDU(apdu, 1, 2), nil
 }
 
 func (c *dnp3Codec) encodeClass0Poll() ([]byte, error) {
-	c.seq++
+	seq := c.nextSeq()
 	// Class 0 poll: no object header (reads all static objects)
-	apdu := []byte{(c.seq & 0x3F) | FIR | FIN, FuncRead}
+	apdu := []byte{seq | FIR | FIN, FuncRead}
 	return c.wrapTPDU(apdu, 1, 2), nil
 }
 
 func (c *dnp3Codec) wrapTPDU(apdu []byte, src, dst uint16) []byte {
 	// TPDU: start(2) + length(1) + control(1) + dest(2) + src(2) + CRC(2) + ... + CRC(2)
 	length := byte(len(apdu) + 5) // control + dest + src + apdu
-	control := byte(c.seq & 0x3F) | FIR | FIN
+	control := apdu[0]
 
 	tpdu := []byte{TPDUStart1, TPDUStart2, length, control}
 	addrBytes := make([]byte, 4)
@@ -86,8 +91,8 @@ func (c *dnp3Codec) wrapTPDU(apdu []byte, src, dst uint16) []byte {
 	binary.LittleEndian.PutUint16(addrBytes[2:4], src)
 	tpdu = append(tpdu, addrBytes...)
 
-	// CRC over header before APDU (control+dest+src = 5 bytes)
-	hdrCRC := crc16DNP(tpdu[3:])
+	// Header CRC covers length(1) + control(1) + dest(2) + src(2) = data[2:8].
+	hdrCRC := crc16DNP(tpdu[2:8])
 	tpdu = append(tpdu, byte(hdrCRC), byte(hdrCRC>>8))
 	tpdu = append(tpdu, apdu...)
 
@@ -106,26 +111,26 @@ func (c *dnp3Codec) decodeTPDU(data []byte) (*kernel.Response, error) {
 	}
 	length := int(data[2])
 	hdrCRC := binary.LittleEndian.Uint16(data[8:10])
-	expectedCRC := crc16DNP(data[3:8])
+	expectedCRC := crc16DNP(data[2:8])
 	if hdrCRC != expectedCRC {
 		return nil, fmt.Errorf("dnp3: TPDU header CRC mismatch")
 	}
+	if length < 5 {
+		return nil, fmt.Errorf("dnp3: invalid TPDU length %d", length)
+	}
 
 	apduStart := 10
-	if apduStart+2 > len(data) {
-		return nil, fmt.Errorf("dnp3: no APDU data")
-	}
-
 	apduEnd := apduStart + (length - 5) // subtract control+dest+src
-	if length < 5 || apduEnd > len(data) {
+	if apduEnd > len(data) {
 		return nil, fmt.Errorf("dnp3: invalid APDU length %d", length)
 	}
-	if apduEnd+2 <= len(data) {
-		apduCRC := binary.LittleEndian.Uint16(data[apduEnd : apduEnd+2])
-		expectedAPDUCRC := crc16DNP(data[apduStart:apduEnd])
-		if apduCRC != expectedAPDUCRC {
-			return nil, fmt.Errorf("dnp3: APDU CRC mismatch")
-		}
+	if apduEnd+2 > len(data) {
+		return nil, fmt.Errorf("dnp3: missing APDU CRC")
+	}
+	apduCRC := binary.LittleEndian.Uint16(data[apduEnd : apduEnd+2])
+	expectedAPDUCRC := crc16DNP(data[apduStart:apduEnd])
+	if apduCRC != expectedAPDUCRC {
+		return nil, fmt.Errorf("dnp3: APDU CRC mismatch")
 	}
 
 	return c.decodeAPDU(data[apduStart:apduEnd])

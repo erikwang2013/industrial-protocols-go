@@ -17,10 +17,10 @@ const (
 
 type CCLinkProtocol struct{}
 
-func New() *CCLinkProtocol                       { return &CCLinkProtocol{} }
-func (p *CCLinkProtocol) Name() string           { return "cclink" }
-func (p *CCLinkProtocol) Variants() []string     { return []string{"rs485"} }
-func (p *CCLinkProtocol) DefaultPort() int       { return 0 }
+func New() *CCLinkProtocol                   { return &CCLinkProtocol{} }
+func (p *CCLinkProtocol) Name() string       { return "cclink" }
+func (p *CCLinkProtocol) Variants() []string { return []string{"rs485"} }
+func (p *CCLinkProtocol) DefaultPort() int   { return 0 }
 
 func (p *CCLinkProtocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "rs485" {
@@ -33,11 +33,12 @@ type cclinkCodec struct{}
 
 func (c *cclinkCodec) Encode(req *kernel.Request) ([]byte, error) {
 	station := byte(1)
-	if v, ok := req.Metadata["station"].(byte); ok {
-		station = v
-	}
-	if v, ok := req.Metadata["station"].(float64); ok {
-		station = byte(v)
+	if v, ok := req.Metadata["station"]; ok {
+		n, ok := kernel.ToUint(v)
+		if !ok || n > 0xFF {
+			return nil, fmt.Errorf("cclink: invalid station %v", v)
+		}
+		station = byte(n)
 	}
 
 	ctrl := byte(CtrlRead)
@@ -45,6 +46,9 @@ func (c *cclinkCodec) Encode(req *kernel.Request) ([]byte, error) {
 		ctrl = CtrlWrite
 	}
 
+	if len(req.Data) > 0xFF {
+		return nil, fmt.Errorf("cclink: data length %d exceeds 255", len(req.Data))
+	}
 	dataLen := byte(len(req.Data))
 
 	frame := []byte{StartDelim, station, ctrl, dataLen}
@@ -82,6 +86,9 @@ func (c *cclinkCodec) Decode(data []byte) (*kernel.Response, error) {
 	computedCRC := crc16XMODEM(data[1:payloadEnd])
 	if expectedCRC != computedCRC {
 		return nil, fmt.Errorf("cclink: CRC mismatch (expected %04X, computed %04X)", expectedCRC, computedCRC)
+	}
+	if data[payloadEnd+2] != StartDelim {
+		return nil, fmt.Errorf("cclink: missing end delimiter (got 0x%02X)", data[payloadEnd+2])
 	}
 
 	return &kernel.Response{

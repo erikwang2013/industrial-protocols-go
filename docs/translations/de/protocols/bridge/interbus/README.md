@@ -20,5 +20,9 @@ Interbus-Protokoll über eine TCP-Gateway-Brücke.
 
 ```go
 driver, codec, err := interbus.NewGatewayDriver("192.168.0.60:2006")
-handler, err := interbus.ReadyHandler("192.168.0.60:2006")
+handler, closeFn, err := interbus.ReadyHandler("192.168.0.60:2006")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

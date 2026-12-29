@@ -22,8 +22,11 @@ type Bus struct {
 	buf  int
 }
 
-// NewBus 创建带缓冲的事件总线。
+// NewBus 创建带缓冲的事件总线。buffer 为负数时按 0 处理。
 func NewBus(buffer int) *Bus {
+	if buffer < 0 {
+		buffer = 0
+	}
 	return &Bus{buf: buffer}
 }
 
@@ -35,6 +38,30 @@ func (b *Bus) Subscribe() <-chan Event {
 	ch := make(chan Event, b.buf)
 	b.subs = append(b.subs, ch)
 	return ch
+}
+
+// Unsubscribe removes ch from the bus and closes it. Safe to call once per
+// channel returned by Subscribe; unknown channels are ignored.
+func (b *Bus) Unsubscribe(ch <-chan Event) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i, sub := range b.subs {
+		if sub == ch {
+			b.subs = append(b.subs[:i], b.subs[i+1:]...)
+			close(sub)
+			return
+		}
+	}
+}
+
+// Close removes and closes all subscribers.
+func (b *Bus) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, sub := range b.subs {
+		close(sub)
+	}
+	b.subs = nil
 }
 
 // Emit broadcasts e to all subscribers. If a subscriber's buffer

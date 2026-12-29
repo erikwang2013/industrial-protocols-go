@@ -5,6 +5,8 @@ package ethernetip
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
+	"sync/atomic"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 )
@@ -16,6 +18,10 @@ const (
 
 	CIPServiceReadTag  = 0x4C
 	CIPServiceWriteTag = 0x4D
+
+	CIPItemNullAddress = 0x0000
+	CIPItemUnconnected = 0x00B2
+	CIPSegmentAnsiExt  = 0x91
 )
 
 type EthernetIPProtocol struct{}
@@ -30,28 +36,39 @@ func (p *EthernetIPProtocol) NewCodec(v string) (kernel.Codec, error) {
 	if v != "tcp" {
 		return nil, fmt.Errorf("ethernetip: unsupported variant %q", v)
 	}
-	return &enipCodec{invokeID: 0}, nil
+	return &enipCodec{}, nil
 }
 
-type enipCodec struct{ invokeID uint32 }
+type enipCodec struct{ invokeID atomic.Uint32 }
+
+func sessionFrom(req *kernel.Request) (uint32, error) {
+	v, ok := req.Metadata["session"]
+	if !ok {
+		return 0, nil
+	}
+	n, ok := kernel.ToUint(v)
+	if !ok || n > math.MaxUint32 {
+		return 0, fmt.Errorf("ethernetip: invalid session %v", v)
+	}
+	return uint32(n), nil
+}
 
 func (c *enipCodec) Encode(req *kernel.Request) ([]byte, error) {
 	switch req.Function {
 	case "register_session":
 		return c.encodeSession(CmdRegisterSession), nil
 	case "unregister_session":
-		session := uint32(0)
-		if v, ok := req.Metadata["session"].(float64); ok {
-			session = uint32(v)
+		session, err := sessionFrom(req)
+		if err != nil {
+			return nil, err
 		}
 		return c.encodeSessionWithHandle(CmdUnRegisterSession, session), nil
 	case "read_tag":
-		session := uint32(0)
-		if v, ok := req.Metadata["session"].(float64); ok {
-			session = uint32(v)
+		session, err := sessionFrom(req)
+		if err != nil {
+			return nil, err
 		}
-		tagName := req.Address
-		return c.encodeReadTag(session, tagName)
+		return c.encodeReadTag(session, req.Address)
 	default:
 		return nil, fmt.Errorf("ethernetip: unknown function %q", req.Function)
 	}
@@ -62,12 +79,22 @@ func (c *enipCodec) Decode(data []byte) (*kernel.Response, error) {
 		return nil, fmt.Errorf("ethernetip: frame too short (%d bytes)", len(data))
 	}
 	cmd := binary.LittleEndian.Uint16(data[0:2])
+	encLen := int(binary.LittleEndian.Uint16(data[2:4]))
 	status := binary.LittleEndian.Uint32(data[8:12])
 	session := binary.LittleEndian.Uint32(data[4:8])
+	if encLen < 0 || len(data) < 24+encLen {
+		return nil, fmt.Errorf("ethernetip: encapsulation length %d exceeds frame length %d", encLen, len(data))
+	}
 
 	meta := map[string]any{"command": int(cmd), "status": status, "session": session}
-
-	if cmd == CmdRegisterSession && status == 0 {
+	if status != 0 {
+		return nil, &kernel.ProtocolError{
+			Code:    fmt.Sprintf("0x%08X", status),
+			Message: fmt.Sprintf("encapsulation status 0x%08X for command 0x%04X", status, cmd),
+			Raw:     data,
+		}
+	}
+	if cmd == CmdRegisterSession {
 		return &kernel.Response{Metadata: meta}, nil
 	}
 
@@ -90,35 +117,42 @@ func (c *enipCodec) encodeSessionWithHandle(cmd uint16, session uint32) []byte {
 	return hdr
 }
 
+// encodeReadTag builds an unconnected explicit CIP Read Tag request inside a
+// SendRRData encapsulation packet.
 func (c *enipCodec) encodeReadTag(session uint32, tagName string) ([]byte, error) {
-	c.invokeID++
-	// ENIP SendRRData header
-	hdr := make([]byte, 24)
-	binary.LittleEndian.PutUint16(hdr[0:2], CmdSendRRData)
-	binary.LittleEndian.PutUint32(hdr[4:8], session)
+	if len(tagName) == 0 || len(tagName) > 255 {
+		return nil, fmt.Errorf("ethernetip: invalid tag name length %d", len(tagName))
+	}
+	c.invokeID.Add(1)
 
-	// CIP Read Tag request
-	cipReq := make([]byte, 8+len(tagName))
-	cipReq[0] = CIPServiceReadTag
-	binary.LittleEndian.PutUint16(cipReq[2:4], uint16(c.invokeID))
-	cipReq[4] = 0x02 // segments: 2
-	cipReq[5] = 0x20 // symbolic segment (ANSI extended symbol)
-	cipReq[6] = byte(len(tagName))
-	copy(cipReq[7:], tagName)
+	// CIP request: service(1) + path size in words(1) + ANSI extended symbolic
+	// segment(0x91, len, name, pad to even) + element count uint16 LE(1).
+	path := make([]byte, 0, 3+len(tagName)+1)
+	path = append(path, CIPSegmentAnsiExt, byte(len(tagName)))
+	path = append(path, tagName...)
+	if len(tagName)%2 != 0 {
+		path = append(path, 0x00)
+	}
+	cipReq := make([]byte, 0, 2+len(path)+2)
+	cipReq = append(cipReq, CIPServiceReadTag, byte(len(path)/2))
+	cipReq = append(cipReq, path...)
+	cipReq = append(cipReq, 0x01, 0x00) // elements = 1 (uint16 LE)
 
-	// Encapsulation length counts everything after the 24-byte header:
-	// interface handle(4) + timeout(2) + item count(2) + item ID(2) + item length(2) + CIP.
-	totalLen := 12 + len(cipReq)
-	binary.LittleEndian.PutUint16(hdr[2:4], uint16(totalLen))
-
-	payload := make([]byte, 24+totalLen)
-	copy(payload, hdr)
-	binary.LittleEndian.PutUint32(payload[24:28], 0)      // interface handle
-	binary.LittleEndian.PutUint16(payload[28:30], 0)      // timeout
-	binary.LittleEndian.PutUint16(payload[30:32], 1)      // 1 item
-	binary.LittleEndian.PutUint16(payload[32:34], 0x00B2) // unconnected data item
-	binary.LittleEndian.PutUint16(payload[34:36], uint16(len(cipReq)))
-	copy(payload[36:], cipReq)
+	// Encap header(24) + interface handle(4) + timeout(2) + item count(2)
+	// + null address item(4) + unconnected data item(4) + CIP.
+	total := 40 + len(cipReq)
+	payload := make([]byte, total)
+	binary.LittleEndian.PutUint16(payload[0:2], CmdSendRRData)
+	binary.LittleEndian.PutUint16(payload[2:4], uint16(total-24))
+	binary.LittleEndian.PutUint32(payload[4:8], session)
+	binary.LittleEndian.PutUint32(payload[24:28], 0) // interface handle
+	binary.LittleEndian.PutUint16(payload[28:30], 0) // timeout
+	binary.LittleEndian.PutUint16(payload[30:32], 2) // 2 CPF items
+	binary.LittleEndian.PutUint16(payload[32:34], CIPItemNullAddress)
+	binary.LittleEndian.PutUint16(payload[34:36], 0)
+	binary.LittleEndian.PutUint16(payload[36:38], CIPItemUnconnected)
+	binary.LittleEndian.PutUint16(payload[38:40], uint16(len(cipReq)))
+	copy(payload[40:], cipReq)
 
 	return payload, nil
 }

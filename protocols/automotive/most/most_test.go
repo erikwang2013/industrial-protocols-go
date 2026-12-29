@@ -162,8 +162,8 @@ func TestDecodeOKOddLength(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Data[0] != 0x0A {
-		t.Errorf("expected 0x0A, got 0x%02X", resp.Data[0])
+	if len(resp.Data) != 0 || resp.Metadata["raw"] != "A" {
+		t.Errorf("expected raw fallback for odd-length hex, got data=%v raw=%v", resp.Data, resp.Metadata["raw"])
 	}
 }
 
@@ -210,18 +210,22 @@ func TestParseHex(t *testing.T) {
 		{"48 65 6C 6C 6F", "Hello"},
 		{"48656C6C6F", "Hello"},
 		{"0x48 0x65 0x6C 0x6C 0x6F", "Hello"},
-		{"", ""},
 		{"41", "A"},
 		{"0x41", "A"},
 	}
 	for _, tt := range tests {
-		result, err := parseHex(tt.input)
+		result, err := kernel.ParseHex(tt.input)
 		if err != nil {
-			t.Errorf("parseHex(%q) error: %v", tt.input, err)
+			t.Errorf("ParseHex(%q) error: %v", tt.input, err)
 			continue
 		}
 		if string(result) != tt.expected {
-			t.Errorf("parseHex(%q): expected %q, got %q", tt.input, tt.expected, string(result))
+			t.Errorf("ParseHex(%q): expected %q, got %q", tt.input, tt.expected, string(result))
+		}
+	}
+	for _, bad := range []string{"", "A"} {
+		if _, err := kernel.ParseHex(bad); err == nil {
+			t.Errorf("ParseHex(%q): expected error", bad)
 		}
 	}
 }

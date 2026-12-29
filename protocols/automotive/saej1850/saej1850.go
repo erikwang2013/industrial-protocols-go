@@ -66,44 +66,46 @@ func (c *j1850Codec) Encode(req *kernel.Request) ([]byte, error) {
 		// Physical diagnostic request to specific ECU
 		canID := c.buildPhysicalReqID()
 		data := c.buildDiagPayload(req)
-		return c.marshalFrame(canID, data, true), nil
+		return bridge.MarshalCANFrame(bridge.CANFrame{ID: canID, Data: data, Ext: true})
 
 	case "diag_response":
 		// Physical diagnostic response from ECU
 		canID := c.buildPhysicalRespID()
 		data := req.Data
 		if len(data) > 8 {
-			data = data[:8]
+			return nil, fmt.Errorf("saej1850: payload length %d exceeds 8 bytes", len(data))
 		}
-		return c.marshalFrame(canID, data, true), nil
+		return bridge.MarshalCANFrame(bridge.CANFrame{ID: canID, Data: data, Ext: true})
 
 	case "mode01":
 		// Mode $01: Request current powertrain diagnostic data
 		pid := byte(0x00) // PID $00 = supported PIDs
-		if v, ok := req.Metadata["pid"].(float64); ok {
-			pid = byte(v)
+		if v, ok := req.Metadata["pid"]; ok {
+			if u, ok := kernel.ToUint(v); ok {
+				pid = byte(u)
+			}
 		}
 		canID := c.buildPhysicalReqID()
-		return c.marshalFrame(canID, []byte{0x02, 0x01, pid, 0x00, 0x00, 0x00, 0x00, 0x00}, true), nil
+		return bridge.MarshalCANFrame(bridge.CANFrame{ID: canID, Data: []byte{0x02, 0x01, pid, 0x00, 0x00, 0x00, 0x00, 0x00}, Ext: true})
 
 	case "mode03":
 		// Mode $03: Request emission-related DTCs
 		canID := c.buildPhysicalReqID()
-		return c.marshalFrame(canID, []byte{0x02, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, true), nil
+		return bridge.MarshalCANFrame(bridge.CANFrame{ID: canID, Data: []byte{0x02, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, Ext: true})
 
 	case "mode0A":
 		// Mode $0A: Request permanent DTCs
 		canID := c.buildPhysicalReqID()
-		return c.marshalFrame(canID, []byte{0x02, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, true), nil
+		return bridge.MarshalCANFrame(bridge.CANFrame{ID: canID, Data: []byte{0x02, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, Ext: true})
 
 	case "broadcast":
 		// Functional broadcast (all ECUs)
 		canID := c.buildFunctionalID()
 		data := req.Data
 		if len(data) > 8 {
-			data = data[:8]
+			return nil, fmt.Errorf("saej1850: payload length %d exceeds 8 bytes", len(data))
 		}
-		return c.marshalFrame(canID, data, true), nil
+		return bridge.MarshalCANFrame(bridge.CANFrame{ID: canID, Data: data, Ext: true})
 
 	default:
 		return nil, fmt.Errorf("saej1850: unknown function %q", req.Function)
@@ -112,10 +114,10 @@ func (c *j1850Codec) Encode(req *kernel.Request) ([]byte, error) {
 
 // Decode deserializes a CAN frame into a kernel.Response.
 func (c *j1850Codec) Decode(data []byte) (*kernel.Response, error) {
-	if len(data) < 8 {
-		return nil, fmt.Errorf("saej1850: frame too short")
+	f, err := bridge.UnmarshalCANFrame(data)
+	if err != nil {
+		return nil, fmt.Errorf("saej1850: %w", err)
 	}
-	f := c.unmarshalFrame(data)
 	id := f.ID
 
 	// Extract J1850 fields from 29-bit ID
@@ -175,12 +177,16 @@ func (c *j1850Codec) buildFunctionalID() uint32 {
 // buildDiagPayload builds the ISO 15765-2 diagnostic payload.
 func (c *j1850Codec) buildDiagPayload(req *kernel.Request) []byte {
 	mode := byte(0x01)
-	if v, ok := req.Metadata["mode"].(float64); ok {
-		mode = byte(v)
+	if v, ok := req.Metadata["mode"]; ok {
+		if u, ok := kernel.ToUint(v); ok {
+			mode = byte(u)
+		}
 	}
 	pid := byte(0x00)
-	if v, ok := req.Metadata["pid"].(float64); ok {
-		pid = byte(v)
+	if v, ok := req.Metadata["pid"]; ok {
+		if u, ok := kernel.ToUint(v); ok {
+			pid = byte(u)
+		}
 	}
 	payload := make([]byte, 8)
 	// Single frame: length in high nibble of byte 0
@@ -188,26 +194,4 @@ func (c *j1850Codec) buildDiagPayload(req *kernel.Request) []byte {
 	payload[1] = mode
 	payload[2] = pid
 	return payload
-}
-
-// marshalFrame serializes a CANFrame into an 8-byte wire format.
-func (c *j1850Codec) marshalFrame(id uint32, data []byte, ext bool) []byte {
-	buf := make([]byte, 8)
-	buf[0] = byte(id)
-	buf[1] = byte(id >> 8)
-	buf[2] = byte(id >> 16)
-	buf[3] = byte(id >> 24)
-	if ext {
-		buf[3] |= 0x80
-	}
-	copy(buf[4:], data)
-	return buf
-}
-
-// unmarshalFrame deserializes an 8-byte wire format into a CANFrame.
-func (c *j1850Codec) unmarshalFrame(data []byte) bridge.CANFrame {
-	id := uint32(data[0]) | uint32(data[1])<<8 | uint32(data[2])<<16 | uint32(data[3])<<24
-	ext := data[3]&0x80 != 0
-	id &= 0x7FFFFFFF
-	return bridge.CANFrame{ID: id, Data: data[4:8], Ext: ext}
 }

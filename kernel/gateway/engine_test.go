@@ -15,9 +15,9 @@ type mockProtocol struct {
 	port     int
 }
 
-func (p *mockProtocol) Name() string              { return p.name }
-func (p *mockProtocol) Variants() []string        { return p.variants }
-func (p *mockProtocol) DefaultPort() int          { return p.port }
+func (p *mockProtocol) Name() string       { return p.name }
+func (p *mockProtocol) Variants() []string { return p.variants }
+func (p *mockProtocol) DefaultPort() int   { return p.port }
 func (p *mockProtocol) NewCodec(v string) (kernel.Codec, error) {
 	return &mockCodec{}, nil
 }

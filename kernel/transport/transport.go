@@ -9,6 +9,6 @@ import "io"
 type Transport interface {
 	io.ReadWriter
 	io.Closer
-	Addr()  string
+	Addr() string
 	Alive() bool
 }

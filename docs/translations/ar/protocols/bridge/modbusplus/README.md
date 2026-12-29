@@ -13,7 +13,11 @@ Modbus Plus (MB+) هو شبكة صناعية عالية السرعة بتمري�
 
 ```go
 driver, codec, err := modbusplus.NewGatewayDriver("192.168.0.160:2010")
-handler, err := modbusplus.ReadyHandler("192.168.0.160:2010")
+handler, closeFn, err := modbusplus.ReadyHandler("192.168.0.160:2010")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```
 
 ## برنامج تشغيل الأوامر

@@ -36,9 +36,10 @@ func NewPCIDriver(busAddr string) (*PCIDriver, error) {
 	return &PCIDriver{dev: f, busAddr: busAddr}, nil
 }
 
-// Transport returns a PipeTransport backed by the PCI config space file.
+// Transport returns a SerialTransport backed by the PCI config space file.
 func (d *PCIDriver) Transport() transport.Transport {
-	return transport.NewPipeTransport(d.dev, d.dev, d.busAddr)
+	tr, _ := transport.NewSerial(d.dev, d.busAddr)
+	return tr
 }
 
 // Close closes the PCI config space file.

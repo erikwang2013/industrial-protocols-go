@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: gofmt check
+        run: make fmt-check
+      - name: build all modules
+        run: make build
+      - name: vet all modules
+        run: make vet
+      - name: test all modules
+        run: make test
+      - name: race test kernel
+        run: cd kernel && go test -race ./...

@@ -44,3 +44,21 @@ func TestBusMultipleSubscribers(t *testing.T) {
 		}
 	}
 }
+
+func TestBus_Unsubscribe(t *testing.T) {
+	bus := NewBus(1)
+	ch := bus.Subscribe()
+	bus.Unsubscribe(ch)
+	if _, ok := <-ch; ok {
+		t.Error("unsubscribed channel should be closed")
+	}
+	bus.Emit(Event{Type: "x"}) // must not panic or block
+
+	negative := NewBus(-1) // must not panic
+	ch2 := negative.Subscribe()
+	negative.Emit(Event{Type: "y"})
+	negative.Close()
+	if _, ok := <-ch2; ok {
+		t.Error("Close should close subscriber channels")
+	}
+}

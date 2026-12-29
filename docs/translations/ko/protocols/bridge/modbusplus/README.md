@@ -13,7 +13,11 @@ Modbus Plus(MB+)는 Modicon(Schneider Electric)이 개발한 고속 토큰 전�
 
 ```go
 driver, codec, err := modbusplus.NewGatewayDriver("192.168.0.160:2010")
-handler, err := modbusplus.ReadyHandler("192.168.0.160:2010")
+handler, closeFn, err := modbusplus.ReadyHandler("192.168.0.160:2010")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```
 
 ## Cmd 드라이버

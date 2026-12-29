@@ -20,5 +20,9 @@ Protocole IO-Link via pont passerelle TCP.
 
 ```go
 driver, codec, err := iolink.NewGatewayDriver("192.168.0.40:2004")
-handler, err := iolink.ReadyHandler("192.168.0.40:2004")
+handler, closeFn, err := iolink.ReadyHandler("192.168.0.40:2004")
+if err != nil {
+    log.Fatal(err)
+}
+defer closeFn()
 ```

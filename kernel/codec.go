@@ -4,7 +4,7 @@ package kernel
 
 // Request 是协议无关的通用请求结构体。
 // Function 描述操作类型（如 "read_coils"、"publish"），
-// Address 是协议自定义的寻址方式（如 Modbus 的 "40001"），
+// Address 是协议自定义的寻址方式（如 Modbus 的 PDU 地址 "0"），
 // Metadata 携带协议特有字段（如 Modbus 的 unit_id）。
 type Request struct {
 	Function string

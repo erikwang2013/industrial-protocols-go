@@ -152,3 +152,29 @@ func TestLoad_AllReturnsCopy(t *testing.T) {
 		t.Error("repo should still hold both devices")
 	}
 }
+
+func TestLoad_RejectsUnknownField(t *testing.T) {
+	if _, err := Load(writeConfig(t, "devices:\n  d:\n    name: d\n    mystery: 1\n")); err == nil {
+		t.Error("expected error for unknown YAML field")
+	}
+}
+
+func TestLoad_RejectsUnknownNetwork(t *testing.T) {
+	if _, err := Load(writeConfig(t, "devices:\n  d:\n    name: d\n    network: unix\n    addr: /tmp/x\n")); err == nil {
+		t.Error("expected error for unsupported network")
+	}
+}
+
+func TestGetReturnsCopy(t *testing.T) {
+	repo, err := Load(writeConfig(t, "devices:\n  d:\n    name: d\n    addr: \"1.2.3.4:502\"\n    pool:\n      max_size: 2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := repo.Get("d")
+	cfg.Addr = "tampered"
+	cfg.Pool.MaxSize = 99
+	cfg2, _ := repo.Get("d")
+	if cfg2.Addr != "1.2.3.4:502" || cfg2.Pool.MaxSize != 2 {
+		t.Errorf("Get must return a copy, got addr=%s max=%d", cfg2.Addr, cfg2.Pool.MaxSize)
+	}
+}

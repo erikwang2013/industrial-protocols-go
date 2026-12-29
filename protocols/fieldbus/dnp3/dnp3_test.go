@@ -54,7 +54,7 @@ func TestDecodeResponse(t *testing.T) {
 	tpdu[3] = 0xC1
 	tpdu[4], tpdu[5] = 1, 0
 	tpdu[6], tpdu[7] = 2, 0
-	hdrCRC := crc16DNP(tpdu[3:8])
+	hdrCRC := crc16DNP(tpdu[2:8])
 	tpdu[8], tpdu[9] = byte(hdrCRC), byte(hdrCRC>>8)
 	copy(tpdu[10:], apdu)
 	apduCRC := crc16DNP(apdu)

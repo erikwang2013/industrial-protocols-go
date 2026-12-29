@@ -37,9 +37,10 @@ func NewCPCIDriver(busAddr string) (*CPCIDriver, error) {
 	return &CPCIDriver{dev: f, busAddr: busAddr}, nil
 }
 
-// Transport returns a PipeTransport backed by the CPCI config space file.
+// Transport returns a SerialTransport backed by the CPCI config space file.
 func (d *CPCIDriver) Transport() transport.Transport {
-	return transport.NewPipeTransport(d.dev, d.dev, d.busAddr)
+	tr, _ := transport.NewSerial(d.dev, d.busAddr)
+	return tr
 }
 
 // Close closes the CPCI config space file.

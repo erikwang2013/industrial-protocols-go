@@ -4,6 +4,7 @@ package profibus
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/erikwang2013/industrial-protocols-go/kernel"
 )
@@ -28,14 +29,26 @@ func (p *ProfibusProtocol) NewCodec(v string) (kernel.Codec, error) {
 // profibusCodec encodes/decodes PROFIBUS ASCII frames over a GatewayBridge.
 type profibusCodec struct{}
 
-// Encode builds a PROFIBUS text request: <function> <address>\r\n
+// Encode builds a PROFIBUS text request: <function> <address> [<hex data>]\r\n
 func (c *profibusCodec) Encode(req *kernel.Request) ([]byte, error) {
+	if err := kernel.ValidateToken(req.Function); err != nil {
+		return nil, err
+	}
+	if err := kernel.ValidateToken(req.Address); err != nil {
+		return nil, err
+	}
 	cmd := fmt.Sprintf("%s %s\r\n", req.Function, req.Address)
-	data := []byte(cmd)
-	return data, nil
+	if len(req.Data) > 0 {
+		cmd = fmt.Sprintf("%s %s %X\r\n", req.Function, req.Address, req.Data)
+	}
+	return []byte(cmd), nil
 }
 
 // Decode returns the raw gateway response as a kernel.Response.
 func (c *profibusCodec) Decode(data []byte) (*kernel.Response, error) {
+	line := strings.TrimSpace(string(data))
+	if strings.HasPrefix(line, "ERROR") || strings.HasPrefix(line, "error") {
+		return nil, fmt.Errorf("profibus: gateway error: %s", line)
+	}
 	return &kernel.Response{Data: data}, nil
 }

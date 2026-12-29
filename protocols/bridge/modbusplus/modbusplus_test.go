@@ -84,7 +84,7 @@ func TestDecode(t *testing.T) {
 	}
 	// Build minimal valid frame: magic(4D42) | dest(01) | cmd(01) | length(0000) | crc
 	hdr := []byte{0x4D, 0x42, 0x01, 0x01, 0x00, 0x00}
-	crc := modbusCRC16(hdr)
+	crc := kernel.CRC16Modbus(hdr)
 	frame := append(hdr, byte(crc&0xFF), byte(crc>>8))
 
 	resp, err := c.Decode(frame)

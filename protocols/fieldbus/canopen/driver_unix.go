@@ -18,6 +18,6 @@ func NewSocketCANDriver(iface string, nodeID byte) (bridge.Bridge, kernel.Codec,
 }
 
 // ReadyHandler returns an error on non-Linux platforms.
-func ReadyHandler(iface string, nodeID byte) (pipeline.Handler, error) {
-	return nil, fmt.Errorf("canopen: SocketCAN requires Linux")
+func ReadyHandler(iface string, nodeID byte) (pipeline.Handler, func() error, error) {
+	return nil, nil, fmt.Errorf("canopen: SocketCAN requires Linux")
 }
